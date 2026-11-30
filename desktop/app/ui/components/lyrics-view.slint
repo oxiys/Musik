@@ -51,23 +51,10 @@ component LyricLineRow inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    // Glowing MP3 / Apple Music active-line focus bar
-    Rectangle {
-        x: compact ? 3px : 4px;
-        width: compact ? 3px : 3.5px;
-        height: root.is-active ? max(0px, parent.height - (compact ? 14px : 20px)) : 0px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 2px;
-        background: Theme.accent;
-        opacity: root.is-active ? 1.0 : 0.0;
-        animate height { duration: Theme.normal; easing: cubic-bezier(0.34, 1.35, 0.64, 1); }
-        animate opacity { duration: Theme.normal; easing: ease-out; }
-    }
-
     HorizontalLayout {
         padding-left: compact
-            ? (root.is-active ? 16px : root.dist == 1 ? 13px : 11px)
-            : (root.is-active ? 22px : root.dist == 1 ? 17px : 14px);
+            ? (root.is-active ? 14px : root.dist == 1 ? 12px : 11px)
+            : (root.is-active ? 18px : root.dist == 1 ? 16px : 14px);
         padding-right: compact ? 10px : 16px;
         padding-top: compact
             ? (root.is-active ? 10px : 5px)

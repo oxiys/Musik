@@ -668,9 +668,8 @@ html, body {
   line-height: 1.32;
   padding: 6px 12px;
   border-radius: 12px;
-  border-left: 3px solid transparent;
   color: rgba(255, 255, 255, 0.34);
-  transition: color 0.24s ease, font-size 0.25s cubic-bezier(0.22, 1, 0.36, 1), padding 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.24s ease, border-color 0.24s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: color 0.24s ease, font-size 0.25s cubic-bezier(0.22, 1, 0.36, 1), padding 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.24s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   cursor: pointer;
   transform-origin: left center;
 }
@@ -681,9 +680,8 @@ html, body {
   letter-spacing: -0.4px;
   padding: 12px 14px;
   color: #ffffff;
-  border-left-color: var(--accent);
   background: linear-gradient(90deg, rgba(var(--accent-r), var(--accent-g), var(--accent-b), 0.22) 0%, rgba(var(--accent-r), var(--accent-g), var(--accent-b), 0.05) 100%);
-  transform: translateX(3px);
+  transform: translateX(2px);
 }
 .lyrics-plain {
   white-space: pre-wrap;
