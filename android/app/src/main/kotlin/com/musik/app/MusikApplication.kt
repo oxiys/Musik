@@ -31,6 +31,9 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    var isAppInForeground: Boolean = false
+
     val sharedHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))

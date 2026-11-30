@@ -59,6 +59,8 @@ fun ConnectScreen(
     connectState: ConnectUiState,
     connect: MusikConnectClient,
     hasPhoneTrack: Boolean,
+    overlayGranted: Boolean,
+    onRequestOverlay: () -> Unit,
     onScanQr: () -> Unit,
     onHandoffPcToPhone: () -> Unit,
     onHandoffPhoneToPc: () -> Unit,
@@ -229,6 +231,14 @@ fun ConnectScreen(
                             Text("Connetti manualmente", color = MusikColors.Text1, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                }
+
+                item {
+                    DynamicIslandOverlayCard(
+                        overlayGranted = overlayGranted,
+                        accent = accent,
+                        onRequestOverlay = onRequestOverlay,
+                    )
                 }
             }
         } else {
@@ -436,6 +446,14 @@ fun ConnectScreen(
                                 }
                             }
                         }
+
+                        item {
+                            DynamicIslandOverlayCard(
+                                overlayGranted = overlayGranted,
+                                accent = accent,
+                                onRequestOverlay = onRequestOverlay,
+                            )
+                        }
                     }
                 }
                 1 -> {
@@ -495,6 +513,61 @@ fun ConnectScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DynamicIslandOverlayCard(
+    overlayGranted: Boolean,
+    accent: Color,
+    onRequestOverlay: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MusikColors.SurfacePanel)
+            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(18.dp))
+            .clickable(onClick = onRequestOverlay)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Dynamic Island fuori dall'app",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MusikColors.Text1,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (overlayGranted) {
+                    "Attiva: appare brevemente al cambio brano e scompare"
+                } else {
+                    "Consenti sovrapposizione per vederla anche su altre app"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (overlayGranted) MusikColors.Green else MusikColors.Text2,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (overlayGranted) MusikColors.Green.copy(alpha = 0.16f) else accent.copy(alpha = 0.18f))
+                .border(
+                    1.dp,
+                    if (overlayGranted) MusikColors.Green.copy(alpha = 0.45f) else accent.copy(alpha = 0.5f),
+                    RoundedCornerShape(999.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = if (overlayGranted) "Attiva ✓" else "Abilita",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (overlayGranted) MusikColors.Green else accent,
+            )
         }
     }
 }

@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 
 data class LocalPlaybackState(
     val currentTrack: Track? = null,
+    val trackSwapSeq: Long = 0L,
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
@@ -81,7 +82,7 @@ class PlaybackManager(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            val loading = playbackState == Player.STATE_BUFFERING
+            val loading = playbackState == Player.STATE_BUFFERING && (controller?.playWhenReady == true)
             _state.update { it.copy(isLoading = loading) }
             if (playbackState == Player.STATE_READY) {
                 val dur = controller?.duration?.takeIf { it > 0L }
@@ -90,6 +91,12 @@ class PlaybackManager(
                 }
             } else if (playbackState == Player.STATE_ENDED) {
                 onTrackEnded()
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) {
+                _state.update { it.copy(isLoading = false) }
             }
         }
 
@@ -357,9 +364,11 @@ class PlaybackManager(
         listenedAccumMs = 0L
         lastObservedPosMs = startPosMs
 
+        val isTrackSwap = _state.value.currentTrack?.id != track.id
         _state.update {
             it.copy(
                 currentTrack = track,
+                trackSwapSeq = if (isTrackSwap) it.trackSwapSeq + 1L else it.trackSwapSeq,
                 isLoading = true,
                 posMs = startPosMs,
                 durMs = track.durationS.toLong() * 1000L,

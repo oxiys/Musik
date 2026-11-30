@@ -1,9 +1,12 @@
 package com.musik.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -25,7 +28,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +39,7 @@ import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.musik.app.ui.MusikViewModel
+import com.musik.app.ui.components.DynamicIslandToast
 import com.musik.app.ui.components.FloatingMiniPlayer
 import com.musik.app.ui.components.Mp3BottomNavBar
 import com.musik.app.ui.components.MusikIcons
@@ -50,6 +56,7 @@ import com.musik.app.ui.theme.MusikTheme
 class MainActivity : ComponentActivity() {
 
     private val vm: MusikViewModel by viewModels()
+    private var overlayGranted by mutableStateOf(false)
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents
@@ -66,6 +73,22 @@ class MainActivity : ComponentActivity() {
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* Media notification displays cleanly when granted */ }
+
+    override fun onStart() {
+        super.onStart()
+        (applicationContext as? MusikApplication)?.isAppInForeground = true
+        overlayGranted = Settings.canDrawOverlays(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        overlayGranted = Settings.canDrawOverlays(this)
+    }
+
+    override fun onStop() {
+        (applicationContext as? MusikApplication)?.isAppInForeground = false
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -156,6 +179,8 @@ class MainActivity : ComponentActivity() {
                             connectState = connectState,
                             connect = vm.connect,
                             hasPhoneTrack = playback.currentTrack != null,
+                            overlayGranted = overlayGranted,
+                            onRequestOverlay = ::openOverlayPermissionSettings,
                             onScanQr = ::launchQrScanner,
                             onHandoffPcToPhone = vm::handoffPcToPhone,
                             onHandoffPhoneToPc = vm::handoffPhoneToPc,
@@ -231,6 +256,18 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    // Dynamic Island (Windows-style spring peek ONLY on track swap, then disappears completely)
+                    DynamicIslandToast(
+                        track = playback.currentTrack,
+                        swapSeq = playback.trackSwapSeq,
+                        isPlaying = playback.isPlaying,
+                        isLoading = playback.isLoading,
+                        onOpenNowPlaying = { vm.openNowPlaying(true) },
+                        onTogglePlay = vm::togglePlayPause,
+                        onNext = vm::next,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+
                     // Toast Snackbar
                     SnackbarHost(
                         hostState = snackbarHost,
@@ -257,5 +294,13 @@ class MainActivity : ComponentActivity() {
             setOrientationLocked(false)
         }
         qrLauncher.launch(opts)
+    }
+
+    private fun openOverlayPermissionSettings() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName"),
+        )
+        runCatching { startActivity(intent) }
     }
 }
