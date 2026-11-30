@@ -19,7 +19,9 @@ if (-not $NdkDir) {
     throw "No NDK version directory found under $NdkBase"
 }
 
-$ToolchainBin = Join-Path $NdkDir.FullName "toolchains\llvm\prebuilt\windows-x86_64\bin"
+$ToolchainDir = Join-Path $NdkDir.FullName "toolchains\llvm\prebuilt\windows-x86_64"
+$ToolchainBin = Join-Path $ToolchainDir "bin"
+$SysrootDir = Join-Path $ToolchainDir "sysroot"
 $ClangCmd = Join-Path $ToolchainBin "aarch64-linux-android26-clang.cmd"
 $ArExe = Join-Path $ToolchainBin "llvm-ar.exe"
 $RanlibExe = Join-Path $ToolchainBin "llvm-ranlib.exe"
@@ -33,6 +35,11 @@ $env:AR_aarch64_linux_android = $ArExe
 $env:RANLIB_aarch64_linux_android = $RanlibExe
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $ClangCmd
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_AR = $ArExe
+# Enable bindgen for rquickjs-sys (RustyPipe JS deobfuscator) using NDK libclang + sysroot
+$env:PATH = "$ToolchainBin;$env:PATH"
+$env:LIBCLANG_PATH = $ToolchainBin
+$SysrootFwd = $SysrootDir -replace '\\', '/'
+$env:BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "--sysroot=$SysrootFwd --target=aarch64-linux-android26"
 # Android 15/16 16 KB page-size alignment compliance
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384"
 

@@ -510,7 +510,7 @@ impl StreamResolver for YtClient {
                         });
                     }
                 }
-            } else if !allow_ytdlp {
+            } else if !allow_ytdlp && cfg!(not(target_os = "android")) {
                 return Err(YtError::YtDlpRequired);
             }
 

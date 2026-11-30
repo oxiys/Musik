@@ -93,6 +93,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(playback.error) {
+                playback.error?.let { msg ->
+                    snackbarHost.showSnackbar(msg)
+                    vm.clearPlaybackError()
+                }
+            }
+
             BackHandler(enabled = ui.nowPlayingOpen || ui.detail.destination != null) {
                 when {
                     ui.nowPlayingOpen -> vm.openNowPlaying(false)

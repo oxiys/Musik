@@ -3,6 +3,7 @@ package com.musik.app.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -61,6 +62,7 @@ class PlaybackManager(
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var pendingPlayback: Pair<MediaItem, Long>? = null
     private var playJob: Job? = null
     private var lyricsJob: Job? = null
     private var pollJob: Job? = null
@@ -92,6 +94,7 @@ class PlaybackManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "ExoPlayer error (${error.errorCodeName}): ${error.message}", error)
             val cur = _state.value.currentTrack
             if (cur != null && retriedErrorTrackId != cur.id) {
                 retriedErrorTrackId = cur.id
@@ -119,14 +122,27 @@ class PlaybackManager(
                 runCatching { future.get() }.onSuccess { mc ->
                     controller = mc
                     mc.addListener(playerListener)
-                    if (mc.isPlaying) {
-                        _state.update { it.copy(isPlaying = true) }
-                        startPositionPolling()
+                    pendingPlayback?.let { (item, posMs) ->
+                        pendingPlayback = null
+                        mc.setMediaItem(item, posMs)
+                        mc.prepare()
+                        mc.play()
+                    } ?: run {
+                        if (mc.isPlaying) {
+                            _state.update { it.copy(isPlaying = true) }
+                            startPositionPolling()
+                        }
                     }
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed to attach MediaController", err)
                 }
             },
             ContextCompat.getMainExecutor(context),
         )
+    }
+
+    fun clearError() {
+        _state.update { it.copy(error = null) }
     }
 
     fun release() {
@@ -362,6 +378,7 @@ class PlaybackManager(
                 bypassCache = bypassCache,
             )
             streamRes.onSuccess { info ->
+                Log.i(TAG, "Resolved stream for ${track.id}: ${info.codecBadge} via ${info.source} -> ${info.playUrl}")
                 _state.update { it.copy(codecBadge = info.codecBadge) }
                 val metadata = MediaMetadata.Builder()
                     .setTitle(track.title)
@@ -373,19 +390,32 @@ class PlaybackManager(
                     }
                     .build()
 
+                val cleanMime = info.mime
+                    .substringBefore(';')
+                    .substringBefore(" (")
+                    .trim()
+                    .takeIf { it.startsWith("audio/") || it.startsWith("video/") }
+
                 val mediaItem = MediaItem.Builder()
                     .setMediaId(track.id)
                     .setUri(info.playUrl)
+                    .apply { if (cleanMime != null) setMimeType(cleanMime) }
                     .setMediaMetadata(metadata)
                     .build()
 
                 val mc = controller
                 if (mc != null) {
+                    pendingPlayback = null
                     mc.setMediaItem(mediaItem, startPosMs)
                     mc.prepare()
                     mc.play()
+                } else {
+                    Log.w(TAG, "MediaController not yet connected, queueing ${track.id}")
+                    pendingPlayback = mediaItem to startPosMs
+                    attach()
                 }
             }.onFailure { err ->
+                Log.e(TAG, "resolveStream failed for ${track.id}: ${err.message}", err)
                 _state.update {
                     it.copy(
                         isLoading = false,
@@ -460,5 +490,9 @@ class PlaybackManager(
         scope.launch(Dispatchers.IO) {
             repo.resolveStream(nextTrack.id, dataSaver = dataSaver, bypassCache = false)
         }
+    }
+
+    companion object {
+        private const val TAG = "MusikPlayback"
     }
 }

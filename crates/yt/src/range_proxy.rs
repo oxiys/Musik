@@ -65,14 +65,23 @@ impl RangeProxy {
     pub fn register(&self, stream: &ResolvedStream) -> Option<String> {
         let content_length = stream.content_length.filter(|&len| len > 0)?;
         let token = format!("{}-{}", stream.track_id.as_str(), stream.itag);
+        let clean_mime = stream
+            .mime
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .split(" (")
+            .next()
+            .unwrap_or("")
+            .trim();
         let entry = StreamEntry {
             url: stream.url.clone(),
             user_agent: stream.user_agent.clone(),
             content_length,
-            mime: if stream.mime.is_empty() {
+            mime: if clean_mime.is_empty() {
                 String::from("audio/webm")
             } else {
-                stream.mime.clone()
+                clean_mime.to_owned()
             },
         };
         if let Ok(mut map) = self.entries.write() {

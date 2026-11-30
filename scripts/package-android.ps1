@@ -14,12 +14,12 @@ Write-Host "2/2 Building Android APK..." -ForegroundColor Cyan
 Set-Location (Join-Path $RepoRoot "android")
 if ($Release) {
     .\gradlew.bat testDebugUnitTest assembleRelease --no-daemon
-    $SrcApk = Join-Path $RepoRoot "android\app\build\outputs\apk\release\app-release-unsigned.apk"
-    $OutName = "Musik-arm64-release-unsigned.apk"
+    $SrcApk = Join-Path $RepoRoot "android\app\build\outputs\apk\release\app-release.apk"
+    $OutName = "Musik-arm64.apk"
 } else {
     .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon
     $SrcApk = Join-Path $RepoRoot "android\app\build\outputs\apk\debug\app-debug.apk"
-    $OutName = "Musik-arm64.apk"
+    $OutName = "Musik-arm64-debug.apk"
 }
 
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $SrcApk)) {

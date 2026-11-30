@@ -277,6 +277,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeat() = playback.cycleRepeat()
     fun adjustLyricsOffset(deltaMs: Int) = playback.adjustLyricsOffset(deltaMs)
+    fun clearPlaybackError() = playback.clearError()
 
     fun openNowPlaying(open: Boolean) {
         _ui.update { it.copy(nowPlayingOpen = open) }
