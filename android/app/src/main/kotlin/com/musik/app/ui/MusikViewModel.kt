@@ -81,8 +81,8 @@ data class MusikUiState(
 
 class MusikViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MusikApplication
-    private val repo = MusikRepository()
-    private val playback = PlaybackManager(app, repo, viewModelScope)
+    private val repo = app.repository
+    private val playback = app.playbackManager
     val connect = MusikConnectClient(app, app.sharedHttpClient, repo.json)
 
     private val _ui = MutableStateFlow(MusikUiState())
@@ -380,7 +380,8 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         connect.disconnect(keepSaved = true)
-        playback.release()
+        // Do NOT release `app.playbackManager`: it lives in Application scope so background
+        // queue auto-advance, notification Next/Prev, and Dynamic Island survive swipe-away!
         super.onCleared()
     }
 }

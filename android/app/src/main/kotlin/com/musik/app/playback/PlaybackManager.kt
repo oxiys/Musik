@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.musik.app.core.MusikNative
 import com.musik.app.data.LyricsModel
 import com.musik.app.data.MusikRepository
 import com.musik.app.data.RepeatMode
@@ -47,11 +48,12 @@ data class LocalPlaybackState(
 )
 
 /**
- * Coordinates Media3 `MediaController` with the Rust shared core (`MusikRepository`):
- * - Resolves YouTube Music audio URLs via loopback `RangeProxy` (zero 403s)
- * - Prefetches next track 20s before EOF & extends YouTube Music Radio automatically
- * - Polls position ONLY while actively playing (zero idle battery wakeups!)
- * - Logs listen history after 10s of genuine playback & fetches 5-provider synced lyrics
+ * Application-scoped playback coordinator backed by Media3 `MusikPlaybackService` + Rust shared core:
+ * - Survives Activity swipe-away so queue auto-advance, headphone/notification Next/Prev, and the
+ *   background Dynamic Island keep working reliably while audio is playing (Option A).
+ * - Zero background polling: runs the 250ms UI progress/lyrics loop ONLY while the UI is visible
+ *   AND playing; when backgrounded/screen-off, switches to a single one-shot timer for listen
+ *   history logging & 20s-before-EOF stream prefetch (zero periodic CPU wakeups!).
  */
 class PlaybackManager(
     private val context: Context,
@@ -67,6 +69,8 @@ class PlaybackManager(
     private var playJob: Job? = null
     private var lyricsJob: Job? = null
     private var pollJob: Job? = null
+    private var bgHistoryJob: Job? = null
+    private var bgPrefetchJob: Job? = null
     private var prefetchedTrackId: String? = null
     private var loggedHistoryTrackId: String? = null
     private var retriedErrorTrackId: String? = null
@@ -75,10 +79,24 @@ class PlaybackManager(
     private var originalQueue: List<Track> = emptyList()
     private var dataSaver: Boolean = false
 
+    @Volatile
+    private var uiVisible: Boolean = true
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
-            if (isPlaying) startPositionPolling() else stopPositionPolling()
+            if (isPlaying) {
+                if (uiVisible) {
+                    cancelBackgroundTimers()
+                    startPositionPolling()
+                } else {
+                    stopPositionPolling()
+                    scheduleBackgroundTimers()
+                }
+            } else {
+                stopPositionPolling()
+                cancelBackgroundTimers()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -88,6 +106,9 @@ class PlaybackManager(
                 val dur = controller?.duration?.takeIf { it > 0L }
                 if (dur != null) {
                     _state.update { it.copy(durMs = dur) }
+                }
+                if (!uiVisible && controller?.isPlaying == true) {
+                    scheduleBackgroundTimers()
                 }
             } else if (playbackState == Player.STATE_ENDED) {
                 onTrackEnded()
@@ -119,6 +140,43 @@ class PlaybackManager(
         }
     }
 
+    fun setUiVisible(visible: Boolean) {
+        uiVisible = visible
+        val mc = controller
+        if (visible) {
+            cancelBackgroundTimers()
+            if (mc != null) {
+                val pos = mc.currentPosition.coerceAtLeast(0L)
+                val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durMs
+                lastObservedPosMs = pos
+                _state.update { st ->
+                    val activeLine = if (st.lyrics.isSynced) {
+                        findActiveLyricLine(st.lyrics.lines, pos, st.lyricsOffsetMs)
+                    } else -1
+                    st.copy(
+                        isPlaying = mc.isPlaying,
+                        posMs = pos,
+                        durMs = dur,
+                        activeLyricIndex = activeLine,
+                    )
+                }
+                if (mc.isPlaying) {
+                    startPositionPolling()
+                }
+            }
+            val cur = _state.value.currentTrack
+            val lyr = _state.value.lyrics
+            if (cur != null && !lyr.isSynced && !lyr.isPlain && lyricsJob?.isActive != true) {
+                fetchLyricsAsync(cur)
+            }
+        } else {
+            stopPositionPolling()
+            if (mc?.isPlaying == true) {
+                scheduleBackgroundTimers()
+            }
+        }
+    }
+
     fun attach() {
         if (controllerFuture != null) return
         val token = SessionToken(context, ComponentName(context, MusikPlaybackService::class.java))
@@ -137,7 +195,7 @@ class PlaybackManager(
                     } ?: run {
                         if (mc.isPlaying) {
                             _state.update { it.copy(isPlaying = true) }
-                            startPositionPolling()
+                            if (uiVisible) startPositionPolling() else scheduleBackgroundTimers()
                         }
                     }
                 }.onFailure { err ->
@@ -152,15 +210,13 @@ class PlaybackManager(
         _state.update { it.copy(error = null) }
     }
 
-    fun release() {
-        stopPositionPolling()
-        playJob?.cancel()
-        lyricsJob?.cancel()
-        controller?.removeListener(playerListener)
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        controllerFuture = null
-        controller = null
+    fun hasNext(): Boolean {
+        val st = _state.value
+        if (st.queue.isEmpty()) return false
+        return (st.currentIndex + 1 in st.queue.indices) || st.repeat == RepeatMode.ALL
     }
+
+    fun hasPrevious(): Boolean = _state.value.currentTrack != null
 
     fun setDataSaver(enabled: Boolean) {
         dataSaver = enabled
@@ -201,6 +257,7 @@ class PlaybackManager(
         }
         playTrackInternal(track, startPosMs = startPosMs)
         scope.launch(Dispatchers.IO) {
+            MusikNative.ensureInitialized(context)
             repo.radio(track.id, audioOnly = true).onSuccess { radio ->
                 val extras = radio.tracks.filter { it.id != track.id }
                 if (extras.isNotEmpty()) {
@@ -244,7 +301,10 @@ class PlaybackManager(
     }
 
     fun togglePlayPause() {
-        val mc = controller ?: return
+        val mc = controller ?: run {
+            attach()
+            return
+        }
         if (mc.isPlaying) {
             mc.pause()
         } else {
@@ -270,6 +330,9 @@ class PlaybackManager(
             } else -1
             st.copy(posMs = clamped, activeLyricIndex = idx)
         }
+        if (!uiVisible && controller?.isPlaying == true) {
+            scheduleBackgroundTimers()
+        }
     }
 
     fun next() {
@@ -285,7 +348,8 @@ class PlaybackManager(
 
     fun previous() {
         val st = _state.value
-        if (st.posMs > 3_000L) {
+        val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: st.posMs
+        if (curPos > 3_000L) {
             seekTo(0L)
             return
         }
@@ -356,8 +420,10 @@ class PlaybackManager(
         startPosMs: Long = 0L,
         bypassCache: Boolean = false,
     ) {
+        attach()
         playJob?.cancel()
         lyricsJob?.cancel()
+        cancelBackgroundTimers()
         prefetchedTrackId = null
         loggedHistoryTrackId = null
         if (!bypassCache) retriedErrorTrackId = null
@@ -365,10 +431,14 @@ class PlaybackManager(
         lastObservedPosMs = startPosMs
 
         val isTrackSwap = _state.value.currentTrack?.id != track.id
+        // Only trigger in-app Compose Dynamic Island when UI is visible; background swaps are
+        // rendered directly by `MusikPlaybackService` via `DynamicIslandOverlay` (zero duplicates!).
+        val shouldBumpInAppIsland = isTrackSwap && uiVisible
+
         _state.update {
             it.copy(
                 currentTrack = track,
-                trackSwapSeq = if (isTrackSwap) it.trackSwapSeq + 1L else it.trackSwapSeq,
+                trackSwapSeq = if (shouldBumpInAppIsland) it.trackSwapSeq + 1L else it.trackSwapSeq,
                 isLoading = true,
                 posMs = startPosMs,
                 durMs = track.durationS.toLong() * 1000L,
@@ -381,6 +451,7 @@ class PlaybackManager(
 
         // Resolve audio stream via Rust engine + local RangeProxy
         playJob = scope.launch {
+            MusikNative.ensureInitialized(context)
             val streamRes = repo.resolveStream(
                 trackId = track.id,
                 dataSaver = dataSaver,
@@ -435,7 +506,14 @@ class PlaybackManager(
             }
         }
 
-        // Concurrently resolve 5-provider synced lyrics
+        // Concurrently resolve 5-provider synced lyrics (skip if completely backgrounded to save radio)
+        if (uiVisible) {
+            fetchLyricsAsync(track)
+        }
+    }
+
+    private fun fetchLyricsAsync(track: Track) {
+        lyricsJob?.cancel()
         lyricsJob = scope.launch(Dispatchers.IO) {
             repo.lyrics(track).onSuccess { model ->
                 _state.update { st ->
@@ -452,7 +530,7 @@ class PlaybackManager(
     private fun startPositionPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
-            while (isActive) {
+            while (isActive && uiVisible) {
                 val mc = controller
                 if (mc != null && mc.isPlaying) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
@@ -468,7 +546,6 @@ class PlaybackManager(
                         st.copy(posMs = pos, durMs = dur, activeLyricIndex = activeLine)
                     }
 
-                    // Log listen history after 10s
                     val cur = _state.value.currentTrack
                     if (cur != null && listenedAccumMs >= 10_000L && loggedHistoryTrackId != cur.id) {
                         loggedHistoryTrackId = cur.id
@@ -476,7 +553,6 @@ class PlaybackManager(
                         scope.launch(Dispatchers.IO) { repo.recordPlay(cur, secs) }
                     }
 
-                    // Prefetch next track stream 20s before EOF
                     if (dur > 20_000L && (dur - pos) <= 20_000L) {
                         maybePrefetchNext()
                     }
@@ -489,6 +565,47 @@ class PlaybackManager(
     private fun stopPositionPolling() {
         pollJob?.cancel()
         pollJob = null
+    }
+
+    /**
+     * Zero-polling background scheduling: replaces the 4 Hz UI loop with at most two one-shot
+     * coroutines (10s listen history + 20s-before-EOF stream prefetch) so screen-off listening
+     * causes zero periodic CPU wakeups.
+     */
+    private fun scheduleBackgroundTimers() {
+        cancelBackgroundTimers()
+        val mc = controller ?: return
+        val cur = _state.value.currentTrack ?: return
+        val pos = mc.currentPosition.coerceAtLeast(0L)
+        val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durMs
+
+        if (loggedHistoryTrackId != cur.id) {
+            val remainingForHistory = (10_000L - listenedAccumMs).coerceAtLeast(1_000L)
+            bgHistoryJob = scope.launch {
+                delay(remainingForHistory)
+                if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id && loggedHistoryTrackId != cur.id) {
+                    loggedHistoryTrackId = cur.id
+                    scope.launch(Dispatchers.IO) { repo.recordPlay(cur, 10) }
+                }
+            }
+        }
+
+        if (dur > 20_000L) {
+            val delayUntilPrefetch = ((dur - pos) - 20_000L).coerceAtLeast(0L)
+            bgPrefetchJob = scope.launch {
+                if (delayUntilPrefetch > 0L) delay(delayUntilPrefetch)
+                if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id) {
+                    maybePrefetchNext()
+                }
+            }
+        }
+    }
+
+    private fun cancelBackgroundTimers() {
+        bgHistoryJob?.cancel()
+        bgHistoryJob = null
+        bgPrefetchJob?.cancel()
+        bgPrefetchJob = null
     }
 
     private fun maybePrefetchNext() {

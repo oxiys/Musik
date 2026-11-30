@@ -15,12 +15,15 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -45,16 +48,19 @@ import kotlin.math.sin
 
 /**
  * System-wide Dynamic Island toast displayed ONLY on track swap when Musik is in the background
- * (and overlay permission is granted). Replicates the Windows `mini-player.slint` Stage 1 spring
- * animation (460ms overshoot) and removes itself completely from WindowManager after ~2.8s so it
- * consumes 0 MB RAM and 0% battery at rest — never stays compressed.
+ * (and overlay permission is granted). Uses a proper Android 12–16 visual `WindowContext`
+ * (`createDisplayContext` + `createWindowContext(TYPE_APPLICATION_OVERLAY)`), replicates the
+ * Windows `mini-player.slint` Stage 1 spring animation (460ms overshoot), and calls
+ * `removeViewImmediate(...)` as soon as it collapses (~2.8s) so it uses 0 RAM & 0 battery at rest.
  */
-class DynamicIslandOverlay(private val context: Context) {
+class DynamicIslandOverlay(private val serviceContext: Context) {
 
-    private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val appContext: Context = serviceContext.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private var windowContext: Context? = null
+    private var wm: WindowManager? = null
     private var rootContainer: FrameLayout? = null
     private var pillView: IslandGlassPill? = null
     private var contentRow: LinearLayout? = null
@@ -72,7 +78,10 @@ class DynamicIslandOverlay(private val context: Context) {
     private val collapseEase = PathInterpolator(0.4f, 0f, 0.2f, 1f)
 
     fun showTrackSwap(title: String, artist: String, artworkUrl: String?) {
-        if (!Settings.canDrawOverlays(context)) return
+        if (!Settings.canDrawOverlays(appContext)) {
+            Log.d(TAG, "Skipping background Dynamic Island: SYSTEM_ALERT_WINDOW not granted")
+            return
+        }
         mainHandler.post { showOnMain(title, artist, artworkUrl) }
     }
 
@@ -80,29 +89,60 @@ class DynamicIslandOverlay(private val context: Context) {
         mainHandler.post { teardownImmediate() }
     }
 
-    private fun dp(value: Float): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
+    private fun ensureVisualWindowContext(): Pair<Context, WindowManager>? {
+        val existingCtx = windowContext
+        val existingWm = wm
+        if (existingCtx != null && existingWm != null) {
+            return existingCtx to existingWm
+        }
+        return runCatching {
+            val visualCtx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val dm = appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+                val display = dm.getDisplay(Display.DEFAULT_DISPLAY)
+                    ?: throw IllegalStateException("Default display unavailable")
+                val displayCtx = appContext.createDisplayContext(display)
+                displayCtx.createWindowContext(
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    null,
+                )
+            } else {
+                serviceContext
+            }
+            val manager = visualCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            windowContext = visualCtx
+            wm = manager
+            visualCtx to manager
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to create WindowContext for Dynamic Island overlay", err)
+        }.getOrNull()
+    }
 
-    private fun statusBarTopPx(): Int {
-        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        val sb = if (id > 0) context.resources.getDimensionPixelSize(id) else dp(32f)
-        return sb + dp(6f)
+    private fun dp(ctx: Context, value: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, ctx.resources.displayMetrics).toInt()
+
+    private fun statusBarTopPx(ctx: Context): Int {
+        val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val sb = if (id > 0) ctx.resources.getDimensionPixelSize(id) else dp(ctx, 32f)
+        return sb + dp(ctx, 6f)
     }
 
     private fun showOnMain(title: String, artist: String, artworkUrl: String?) {
+        val (ctx, manager) = ensureVisualWindowContext() ?: return
         hideRunnable?.let { mainHandler.removeCallbacks(it) }
         morphAnim?.cancel()
         fadeAnim?.cancel()
         artJob?.cancel()
 
-        val targetW = minOf(dp(344f), context.resources.displayMetrics.widthPixels - dp(24f))
-        val targetH = dp(68f)
-        val collapsedW = dp(38f)
-        val collapsedH = dp(30f)
+        val targetW = minOf(dp(ctx, 344f), ctx.resources.displayMetrics.widthPixels - dp(ctx, 24f))
+        val targetH = dp(ctx, 68f)
+        val collapsedW = dp(ctx, 38f)
+        val collapsedH = dp(ctx, 30f)
 
         val alreadyAttached = rootContainer != null
         if (!alreadyAttached) {
-            createAndAttachViews(targetW, targetH, collapsedW, collapsedH)
+            if (!createAndAttachViews(ctx, manager, targetW, targetH, collapsedW, collapsedH)) {
+                return
+            }
         }
 
         titleView?.text = title.ifBlank { "Musik" }
@@ -126,7 +166,6 @@ class DynamicIslandOverlay(private val context: Context) {
         val content = contentRow ?: return
 
         if (alreadyAttached) {
-            // Subtle pop feedback when swapping again while already visible
             pill.animate().scaleX(1.03f).scaleY(1.03f).setDuration(110L).withEndAction {
                 pill.animate().scaleX(1f).scaleY(1f).setDuration(180L).start()
             }.start()
@@ -161,40 +200,46 @@ class DynamicIslandOverlay(private val context: Context) {
             }
         }
 
-        val hide = Runnable { collapseAndRemove(targetW, targetH, collapsedW, collapsedH) }
+        val hide = Runnable { collapseAndRemove(collapsedW, collapsedH) }
         hideRunnable = hide
         mainHandler.postDelayed(hide, 2800L)
     }
 
-    private fun createAndAttachViews(targetW: Int, targetH: Int, collapsedW: Int, collapsedH: Int) {
-        val root = FrameLayout(context).apply {
+    private fun createAndAttachViews(
+        ctx: Context,
+        manager: WindowManager,
+        targetW: Int,
+        targetH: Int,
+        collapsedW: Int,
+        collapsedH: Int,
+    ): Boolean {
+        val root = FrameLayout(ctx).apply {
             clipChildren = false
             clipToPadding = false
         }
 
-        val pill = IslandGlassPill(context).apply {
+        val pill = IslandGlassPill(ctx).apply {
             layoutParams = FrameLayout.LayoutParams(collapsedW, collapsedH, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             setOnClickListener {
-                collapseAndRemove(targetW, targetH, collapsedW, collapsedH)
-                val intent = Intent(context, MainActivity::class.java).apply {
+                collapseAndRemove(collapsedW, collapsedH)
+                val intent = Intent(appContext, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
-                runCatching { context.startActivity(intent) }
+                runCatching { appContext.startActivity(intent) }
             }
         }
 
-        // Fixed-width inner row clipped inside morphing pill (zero relayout/re-elide jitter, matching Windows!)
-        val row = LinearLayout(context).apply {
+        val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11f), 0, dp(16f), 0)
+            setPadding(dp(ctx, 11f), 0, dp(ctx, 16f), 0)
             layoutParams = FrameLayout.LayoutParams(targetW, targetH, Gravity.CENTER)
         }
 
-        val coverSize = dp(46f)
-        val cover = ImageView(context).apply {
+        val coverSize = dp(ctx, 46f)
+        val cover = ImageView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(coverSize, coverSize).apply {
-                marginEnd = dp(12f)
+                marginEnd = dp(ctx, 12f)
             }
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
@@ -205,14 +250,14 @@ class DynamicIslandOverlay(private val context: Context) {
             }
         }
 
-        val textCol = LinearLayout(context).apply {
+        val textCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(12f)
+                marginEnd = dp(ctx, 12f)
             }
         }
 
-        val titleTv = TextView(context).apply {
+        val titleTv = TextView(ctx).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -220,7 +265,7 @@ class DynamicIslandOverlay(private val context: Context) {
             ellipsize = TextUtils.TruncateAt.END
         }
 
-        val artistTv = TextView(context).apply {
+        val artistTv = TextView(ctx).apply {
             setTextColor(Color.parseColor("#99FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
@@ -230,8 +275,8 @@ class DynamicIslandOverlay(private val context: Context) {
         textCol.addView(titleTv)
         textCol.addView(artistTv)
 
-        val eq = OverlayEqView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(22f), dp(18f))
+        val eq = OverlayEqView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 22f), dp(ctx, 18f))
         }
 
         row.addView(cover)
@@ -241,8 +286,8 @@ class DynamicIslandOverlay(private val context: Context) {
         root.addView(pill)
 
         val params = WindowManager.LayoutParams(
-            targetW + dp(24f),
-            targetH + dp(16f),
+            targetW + dp(ctx, 24f),
+            targetH + dp(ctx, 16f),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             } else {
@@ -255,11 +300,15 @@ class DynamicIslandOverlay(private val context: Context) {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = statusBarTopPx()
+            y = statusBarTopPx(ctx)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
-        runCatching {
-            wm.addView(root, params)
+        return runCatching {
+            manager.addView(root, params)
             rootContainer = root
             pillView = pill
             contentRow = row
@@ -267,16 +316,19 @@ class DynamicIslandOverlay(private val context: Context) {
             titleView = titleTv
             artistView = artistTv
             eqView = eq
-        }
+            Log.i(TAG, "Attached background Dynamic Island overlay")
+            true
+        }.onFailure { err ->
+            Log.e(TAG, "WindowManager.addView failed for Dynamic Island overlay", err)
+        }.getOrDefault(false)
     }
 
-    private fun collapseAndRemove(targetW: Int, targetH: Int, collapsedW: Int, collapsedH: Int) {
+    private fun collapseAndRemove(collapsedW: Int, collapsedH: Int) {
         val pill = pillView ?: return
         val content = contentRow ?: return
         morphAnim?.cancel()
         fadeAnim?.cancel()
 
-        // Fast content fade-out (matching Windows 60–70ms exit)
         fadeAnim = ValueAnimator.ofFloat(content.alpha, 0f).apply {
             duration = 70L
             addUpdateListener { content.alpha = it.animatedValue as Float }
@@ -315,8 +367,9 @@ class DynamicIslandOverlay(private val context: Context) {
         fadeAnim?.cancel()
         artJob?.cancel()
         eqView?.setPlaying(false)
+        val manager = wm
         rootContainer?.let { view ->
-            runCatching { wm.removeViewImmediate(view) }
+            runCatching { manager?.removeViewImmediate(view) }
         }
         rootContainer = null
         pillView = null
@@ -328,8 +381,8 @@ class DynamicIslandOverlay(private val context: Context) {
     }
 
     private suspend fun loadArtworkBitmap(url: String): Bitmap? = runCatching {
-        val loader = SingletonImageLoader.get(context)
-        val req = ImageRequest.Builder(context)
+        val loader = SingletonImageLoader.get(appContext)
+        val req = ImageRequest.Builder(appContext)
             .data(url)
             .size(128, 128)
             .allowHardware(false)
@@ -337,7 +390,6 @@ class DynamicIslandOverlay(private val context: Context) {
         loader.execute(req).image?.toBitmap()
     }.getOrNull()
 
-    /** Pure OLED liquid-glass pill background with subtle accent glow, rim & top specular highlight. */
     private class IslandGlassPill(context: Context) : FrameLayout(context) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -403,7 +455,6 @@ class DynamicIslandOverlay(private val context: Context) {
         }
     }
 
-    /** 4-bar animated accent equalizer (matching Windows `Equalizer` sine wave). */
     private class OverlayEqView(context: Context) : View(context) {
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#FA2D48")
@@ -450,5 +501,9 @@ class DynamicIslandOverlay(private val context: Context) {
                 canvas.drawRoundRect(left, top, left + barW, top + h, barW / 2f, barW / 2f, barPaint)
             }
         }
+    }
+
+    companion object {
+        private const val TAG = "DynamicIslandOverlay"
     }
 }

@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (applicationContext as? MusikApplication)?.isAppInForeground = true
+        (applicationContext as? MusikApplication)?.setAppForeground(true)
         overlayGranted = Settings.canDrawOverlays(this)
     }
 
@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        (applicationContext as? MusikApplication)?.isAppInForeground = false
+        (applicationContext as? MusikApplication)?.setAppForeground(false)
         super.onStop()
     }
 

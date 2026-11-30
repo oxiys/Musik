@@ -272,6 +272,9 @@ impl MusikAndroidEngine {
                     .register(&stream)
                     .unwrap_or_else(|| stream.url.clone());
 
+                // Reclaim temporary OXC/QuickJS parser pages back to Android Scudo immediately
+                purge_native_heap();
+
                 ok_json(json!({
                     "play_url": play_url,
                     "direct_url": stream.url,
@@ -406,6 +409,7 @@ impl MusikAndroidEngine {
             }
             "trim_memory" => {
                 let _ = self.store.shrink_memory().await;
+                purge_native_heap();
                 ok_json(true)
             }
             _ => err_json(format!("Unknown method: {method}")),
@@ -523,6 +527,25 @@ fn parse_search_filter(raw: &str) -> SearchFilter {
         "playlists" | "playlist" => SearchFilter::Playlists,
         "videos" | "video" => SearchFilter::Videos,
         _ => SearchFilter::All,
+    }
+}
+
+/// Immediately returns unused native heap pages (e.g. after OXC/QuickJS `base.js` parsing or when
+/// the app enters background) back to Android's Bionic Scudo allocator.
+fn purge_native_heap() {
+    #[cfg(target_os = "android")]
+    {
+        unsafe extern "C" {
+            fn mallopt(option: i32, value: i32) -> i32;
+        }
+        const M_PURGE: i32 = -101;
+        const M_PURGE_ALL: i32 = -104;
+        // Try M_PURGE_ALL first (Android 14+ Scudo aggressive purge), fall back to M_PURGE.
+        unsafe {
+            if mallopt(M_PURGE_ALL, 0) == 0 {
+                let _ = mallopt(M_PURGE, 0);
+            }
+        }
     }
 }
 

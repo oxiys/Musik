@@ -11,6 +11,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.musik.app.core.MusikNative
+import com.musik.app.data.MusikRepository
+import com.musik.app.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,16 +25,29 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Memory-disciplined Application singleton targeting 50–100 MB RAM and minimal battery drain:
+ * - Owns the shared `MusikRepository` & `PlaybackManager` so the playback queue, auto-advance,
+ *   headphone/notification Next/Prev, and background Dynamic Island survive Activity swipe-away!
  * - One shared OkHttpClient (4 idle sockets, 30s keep-alive) reused by Coil and Musik Connect.
  * - Coil ImageLoader strictly capped at 8 MB RAM (RGB_565 thumbnails) + 80 MB disk cache.
- * - Automatic memory trim when UI moves to background (`TRIM_MEMORY_UI_HIDDEN`).
+ * - Automatic memory trim (Coil + SQLite shrink_memory + Bionic M_PURGE) on background / swipe-away.
  */
 class MusikApplication : Application(), SingletonImageLoader.Factory {
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
     var isAppInForeground: Boolean = false
+        private set
+
+    @Volatile
+    var onDismissBackgroundIsland: (() -> Unit)? = null
+
+    val repository: MusikRepository by lazy { MusikRepository() }
+
+    val playbackManager: PlaybackManager by lazy {
+        PlaybackManager(this, repository, mainScope)
+    }
 
     val sharedHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -42,6 +57,21 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
             .writeTimeout(15, TimeUnit.SECONDS)
             .pingInterval(25, TimeUnit.SECONDS)
             .build()
+    }
+
+    fun setAppForeground(foreground: Boolean) {
+        isAppInForeground = foreground
+        if (foreground) {
+            onDismissBackgroundIsland?.invoke()
+        }
+        playbackManager.setUiVisible(foreground)
+    }
+
+    fun trimMemoryNow() {
+        SingletonImageLoader.get(this).memoryCache?.clear()
+        ioScope.launch {
+            MusikNative.trimMemoryIfReady()
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
@@ -70,18 +100,12 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            SingletonImageLoader.get(this).memoryCache?.clear()
-            appScope.launch {
-                MusikNative.trimMemoryIfReady()
-            }
+            trimMemoryNow()
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        SingletonImageLoader.get(this).memoryCache?.clear()
-        appScope.launch {
-            MusikNative.trimMemoryIfReady()
-        }
+        trimMemoryNow()
     }
 }

@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
@@ -23,13 +24,15 @@ import com.musik.app.MusikApplication
 
 /**
  * Low-RAM, battery-optimized background audio service backed by AndroidX Media3:
- * - Audio-only buffer strictly capped at 4 MiB (`DefaultLoadControl`) so playback never bloats RAM.
- * - Smart hardware DSP `AudioOffloadPreferences`: enabled during normal playback for low battery
- *   drain, and automatically bypassed (`PCM`) while in a VoIP/phone call (`MODE_IN_COMMUNICATION`)
- *   so AudioFlinger mixes audio cleanly without stalling.
- * - Polite custom AudioFocus: pauses other media apps on Play and respects focus loss/ducking from
- *   other music apps, while NEVER silently blocking explicit user playback if a VoIP app holds LOCK focus.
- * - Triggers the Windows-style Dynamic Island overlay on background track swaps (auto-disappears).
+ * - Audio-only buffer strictly capped at 4 MiB (`DefaultLoadControl`).
+ * - Smart hardware DSP `AudioOffloadPreferences`: enabled in normal playback for minimal battery
+ *   drain, bypassed to standard PCM during active VoIP/phone calls (`MODE_IN_COMMUNICATION`).
+ * - Polite custom AudioFocus: pauses other media apps on Play and respects focus loss/ducking,
+ *   while NEVER silently blocking explicit user Play during VoIP calls holding LOCK focus.
+ * - `ForwardingPlayer` wires notification, lockscreen & Bluetooth Next/Previous directly into
+ *   `MusikApplication.playbackManager`, surviving Activity swipe-away cleanly (Option A).
+ * - Triggers the Windows-style `DynamicIslandOverlay` on every background track swap and trims
+ *   unused native/Coil RAM on swipe-away.
  */
 class MusikPlaybackService : MediaSessionService() {
 
@@ -51,11 +54,9 @@ class MusikPlaybackService : MediaSessionService() {
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 player.volume = 0.25f
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                hasAudioFocus = false
-                if (player.isPlaying) player.pause()
-            }
-            AudioManager.AUDIOFOCUS_LOSS -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS,
+            -> {
                 hasAudioFocus = false
                 if (player.isPlaying) player.pause()
             }
@@ -66,7 +67,10 @@ class MusikPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        islandOverlay = DynamicIslandOverlay(this)
+        val app = applicationContext as MusikApplication
+        val overlay = DynamicIslandOverlay(this)
+        islandOverlay = overlay
+        app.onDismissBackgroundIsland = { overlay.dismissImmediate() }
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -84,34 +88,31 @@ class MusikPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // Manage AudioFocus politely ourselves so active VoIP calls (LOCK focus) never silently
-        // refuse explicit user Play taps while normal music-app handoffs still work cleanly.
-        val player = ExoPlayer.Builder(this)
+        val exoPlayer = ExoPlayer.Builder(this)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        applyTrackParams(player, allowOffload = !isVoiceCallActive())
+        applyTrackParams(exoPlayer, allowOffload = !isVoiceCallActive())
 
-        player.addListener(object : Player.Listener {
+        exoPlayer.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (playWhenReady) {
-                    applyTrackParams(player, allowOffload = !isVoiceCallActive())
+                    applyTrackParams(exoPlayer, allowOffload = !isVoiceCallActive())
                     requestPoliteAudioFocus()
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val id = mediaItem?.mediaId ?: return
-                applyTrackParams(player, allowOffload = !isVoiceCallActive())
+                applyTrackParams(exoPlayer, allowOffload = !isVoiceCallActive())
                 if (id != lastIslandMediaId) {
                     lastIslandMediaId = id
-                    val app = applicationContext as? MusikApplication
-                    if (app?.isAppInForeground == false) {
+                    if (!app.isAppInForeground) {
                         val md = mediaItem.mediaMetadata
-                        islandOverlay?.showTrackSwap(
+                        overlay.showTrackSwap(
                             title = md.title?.toString().orEmpty(),
                             artist = md.artist?.toString().orEmpty(),
                             artworkUrl = md.artworkUri?.toString(),
@@ -120,6 +121,9 @@ class MusikPlaybackService : MediaSessionService() {
                 }
             }
         })
+
+        // Wrap ExoPlayer so Notification, Lockscreen & Bluetooth Next/Previous drive our real queue
+        val sessionPlayer = MusikSessionPlayer(exoPlayer, app.playbackManager)
 
         val openAppIntent = PendingIntent.getActivity(
             this,
@@ -130,7 +134,7 @@ class MusikPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(openAppIntent)
             .build()
     }
@@ -202,13 +206,20 @@ class MusikPlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        val app = applicationContext as? MusikApplication
+        app?.setAppForeground(false)
         val player = mediaSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
+        } else {
+            // Option A: Keep playing entire queue + background Dynamic Island, reclaim UI/native RAM
+            app?.trimMemoryNow()
         }
     }
 
     override fun onDestroy() {
+        val app = applicationContext as? MusikApplication
+        app?.onDismissBackgroundIsland = null
         islandOverlay?.dismissImmediate()
         islandOverlay = null
         abandonAudioFocus()
@@ -218,6 +229,57 @@ class MusikPlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    /**
+     * Bridges MediaSession transport controls (Notification, Lockscreen, Bluetooth headsets)
+     * directly to `PlaybackManager` so Next/Previous always navigate the real Musik queue.
+     */
+    @OptIn(UnstableApi::class)
+    private class MusikSessionPlayer(
+        player: Player,
+        private val playback: PlaybackManager,
+    ) : ForwardingPlayer(player) {
+
+        override fun getAvailableCommands(): Player.Commands =
+            super.getAvailableCommands()
+                .buildUpon()
+                .addAll(
+                    COMMAND_SEEK_TO_NEXT,
+                    COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    COMMAND_SEEK_TO_PREVIOUS,
+                    COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                )
+                .build()
+
+        override fun isCommandAvailable(command: Int): Boolean =
+            when (command) {
+                COMMAND_SEEK_TO_NEXT,
+                COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                COMMAND_SEEK_TO_PREVIOUS,
+                COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                -> true
+                else -> super.isCommandAvailable(command)
+            }
+
+        override fun hasNextMediaItem(): Boolean = playback.hasNext()
+        override fun hasPreviousMediaItem(): Boolean = playback.hasPrevious()
+
+        override fun seekToNext() {
+            playback.next()
+        }
+
+        override fun seekToNextMediaItem() {
+            playback.next()
+        }
+
+        override fun seekToPrevious() {
+            playback.previous()
+        }
+
+        override fun seekToPreviousMediaItem() {
+            playback.previous()
+        }
     }
 
     companion object {
