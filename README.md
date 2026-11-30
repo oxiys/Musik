@@ -61,14 +61,16 @@ Musik/
 │   ├── yt/                     # YouTube Music catalog & 3-tier stream resolver + RangeProxy
 │   ├── lyrics/                 # Multi-provider synced/plain lyrics client & LRC/TTML/XML parsers
 │   ├── store/                  # SQLite (WAL) local library, playlists, stream/lyrics cache & LRU ImageCache
-│   └── connect/                # Musik Connect Axum HTTP/WS server, protocol v1, LAN discovery & QR renderer
+│   ├── connect/                # Musik Connect Axum HTTP/WS server, protocol v1, LAN discovery & QR renderer
+│   └── android-ffi/            # Thin JNI bridge (libmusik_core.so, arm64-v8a, 16 KB aligned, 1-worker Tokio)
 ├── desktop/                    # Windows 11 native application
 │   ├── app/                    # Musik binary (Slint UI, AppController, modular UiBridge)
 │   ├── player/                 # Native libmpv FFI wrapper, state machine & 6-band lavfi EQ
 │   └── win/                    # DWM Mica, Dynamic Island subclass, Tray popup watchdog, SMTC & memory trim
+├── android/                    # Native Android app (Kotlin + Jetpack Compose + Media3/ExoPlayer + Musik Connect)
 ├── mobile-remote/              # Standalone Apple-style mobile PWA (HTML/CSS/JS + Web Manifest)
 ├── assets/                     # Brand icons (.ico, .png, .rgba) and bundled Inter v4.1 fonts
-├── scripts/                    # fetch-mpv.ps1, package.ps1, measure.ps1
+├── scripts/                    # fetch-mpv.ps1, package.ps1, build-android-rust.ps1, package-android.ps1
 └── tests/smoke/                # Live YouTube Music smoke test suite
 ```
 
@@ -104,7 +106,18 @@ Builds a fully optimized LTO release binary (`dist\Musik\Musik.exe`) alongside `
 .\scripts\package.ps1 -Install
 ```
 
-### 4. Format, Lint & Test
+### 4. Build Android App (`arm64-v8a` APK)
+Compiles the shared Rust engine (`libmusik_core.so`, 16 KB page-aligned) and builds the standalone Jetpack Compose + Media3 + Musik Connect APK (`dist\Musik-Android\Musik-arm64.apk`):
+
+```powershell
+# Build APK -> dist\Musik-Android\Musik-arm64.apk
+.\scripts\package-android.ps1
+
+# Build and install directly onto a USB-connected Android phone via adb
+.\scripts\package-android.ps1 -Install
+```
+
+### 5. Format, Lint & Test
 ```powershell
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings

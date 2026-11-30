@@ -1,6 +1,7 @@
 # Rust / Cargo build outputs
 /target/
 /dist/
+/android/app/src/main/jniLibs/
 **/*.rs.bk
 
 # Vendor binaries (downloaded via scripts/fetch-mpv.ps1)

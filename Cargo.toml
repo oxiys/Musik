@@ -1,12 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
-    # Shared cross-platform engine crates (reusable by desktop & future Android)
+    # Shared cross-platform engine crates (reusable by desktop & Android)
     "crates/core",
     "crates/yt",
     "crates/lyrics",
     "crates/store",
     "crates/connect",
+    "crates/android-ffi",
 
     # Windows desktop application & platform backends
     "desktop/player",
@@ -45,7 +46,7 @@ qrcode = { version = "0.14", default-features = false }
 
 # Networking & YouTube
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "gzip", "brotli", "stream"] }
-rustypipe = { git = "https://codeberg.org/ThetaDev/rustypipe", rev = "597db1797a", default-features = false, features = ["rustls", "deobfuscator"] }
+rustypipe = { git = "https://codeberg.org/ThetaDev/rustypipe", rev = "597db1797a", default-features = false, features = ["rustls"] }
 
 # Serialization & data
 serde = { version = "1.0", features = ["derive"] }
@@ -99,6 +100,14 @@ anyhow = "1.0"
 [profile.release]
 opt-level = 3
 lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.android]
+inherits = "release"
+opt-level = "z"
+lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true

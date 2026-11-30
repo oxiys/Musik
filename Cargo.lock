@@ -3731,6 +3731,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "musik-android-ffi"
+version = "0.1.0"
+dependencies = [
+ "glassmusic-core",
+ "glassmusic-lyrics",
+ "glassmusic-store",
+ "glassmusic-yt",
+ "jni",
+ "reqwest",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "naga"
 version = "30.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

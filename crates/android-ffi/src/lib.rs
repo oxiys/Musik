@@ -1,0 +1,630 @@
+use glassmusic_core::{
+    AudioQuality, LyricsKind, LyricsModel, SavedCollection, SearchFilter, Track, TrackId,
+};
+use glassmusic_lyrics::{LyricsClient, parse_youtube_captions_xml};
+use glassmusic_store::Store;
+use glassmusic_yt::{Catalog, RangeProxy, StreamResolver, YtClient};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use tokio::runtime::Runtime;
+use tracing::warn;
+
+/// Global singleton holding the ultra-lightweight mobile Rust engine:
+/// 1 Tokio worker thread + 1 SQLite thread + local loopback RangeProxy.
+static ENGINE: OnceLock<Arc<MusikAndroidEngine>> = OnceLock::new();
+
+pub struct MusikAndroidEngine {
+    rt: Runtime,
+    store: Store,
+    yt: YtClient,
+    proxy: RangeProxy,
+    lyrics: LyricsClient,
+}
+
+#[derive(Debug, Serialize)]
+struct RpcResponse<T: Serialize> {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+fn ok_json<T: Serialize>(data: T) -> String {
+    serde_json::to_string(&RpcResponse {
+        ok: true,
+        data: Some(data),
+        error: None,
+    })
+    .unwrap_or_else(|e| err_json(format!("JSON encode failed: {e}")))
+}
+
+fn err_json(msg: impl Into<String>) -> String {
+    serde_json::to_string(&RpcResponse::<Value> {
+        ok: false,
+        data: None,
+        error: Some(msg.into()),
+    })
+    .unwrap_or_else(|_| String::from(r#"{"ok":false,"error":"serialization error"}"#))
+}
+
+impl MusikAndroidEngine {
+    /// Initializes the shared Rust engine inside `data_dir` (e.g. Android `context.filesDir`).
+    /// Configured strictly for mobile RAM & battery budgets:
+    /// - 1 Tokio worker thread (no multi-core thread pool overhead)
+    /// - SQLite WAL with 2 MB page cache + `PRAGMA shrink_memory`
+    /// - Local loopback RangeProxy so ExoPlayer streams YouTube audio reliably without 403s
+    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, String> {
+        let root = data_dir.as_ref().to_path_buf();
+        let db_dir = root.join("data");
+        let rp_dir = root.join("rustypipe");
+        let _ = std::fs::create_dir_all(&db_dir);
+        let _ = std::fs::create_dir_all(&rp_dir);
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .max_blocking_threads(2)
+            .thread_name("musik-core")
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Tokio runtime init failed: {e}"))?;
+
+        let store =
+            Store::open(db_dir.join("musik.db")).map_err(|e| format!("SQLite init failed: {e}"))?;
+
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(20))
+            .pool_max_idle_per_host(4)
+            .pool_idle_timeout(Duration::from_secs(30))
+            .user_agent("Musik/0.1.0 (Android)")
+            .build()
+            .map_err(|e| format!("HTTP client init failed: {e}"))?;
+
+        let settings = rt.block_on(store.load_settings()).unwrap_or_default();
+        let yt = YtClient::new(
+            http.clone(),
+            rp_dir,
+            settings.visitor_data.clone(),
+            PathBuf::new(),
+            None,
+        )
+        .map_err(|e| format!("YouTube client init failed: {e}"))?;
+
+        let proxy = rt
+            .block_on(RangeProxy::start(http.clone()))
+            .map_err(|e| format!("RangeProxy start failed: {e}"))?;
+        let lyrics = LyricsClient::new(http);
+
+        // Pre-warm visitorData quietly in background if absent
+        let yt_bg = yt.clone();
+        let store_bg = store.clone();
+        rt.spawn(async move {
+            if let Some(vd) = yt_bg.ensure_visitor_data().await
+                && let Ok(mut s) = store_bg.load_settings().await
+                && s.visitor_data.as_deref() != Some(vd.as_str())
+            {
+                s.visitor_data = Some(vd);
+                let _ = store_bg.save_settings(s).await;
+            }
+        });
+
+        Ok(Self {
+            rt,
+            store,
+            yt,
+            proxy,
+            lyrics,
+        })
+    }
+
+    /// Synchronous JSON-RPC dispatcher meant to be invoked from Kotlin on `Dispatchers.IO`.
+    pub fn dispatch(&self, method: &str, payload: &str) -> String {
+        let parsed: Value = if payload.trim().is_empty() {
+            Value::Object(Default::default())
+        } else {
+            match serde_json::from_str(payload) {
+                Ok(v) => v,
+                Err(e) => return err_json(format!("Invalid JSON payload: {e}")),
+            }
+        };
+
+        self.rt.block_on(self.dispatch_async(method, parsed))
+    }
+
+    async fn dispatch_async(&self, method: &str, args: Value) -> String {
+        match method {
+            "home" => match self.yt.home_feed().await {
+                Ok(shelves) => ok_json(shelves),
+                Err(e) => err_json(e.to_string()),
+            },
+            "explore" => match self.yt.explore_feed().await {
+                Ok(shelves) => ok_json(shelves),
+                Err(e) => err_json(e.to_string()),
+            },
+            "search" => {
+                #[derive(Deserialize)]
+                struct Args {
+                    query: String,
+                    #[serde(default)]
+                    filter: String,
+                }
+                let Ok(a) = serde_json::from_value::<Args>(args) else {
+                    return err_json("Missing search query");
+                };
+                let filter = parse_search_filter(&a.filter);
+                let trimmed = a.query.trim().to_owned();
+                if trimmed.is_empty() {
+                    return err_json("Empty query");
+                }
+                let _ = self.store.add_search_history(trimmed.clone()).await;
+                match self.yt.search(&trimmed, filter).await {
+                    Ok(res) => ok_json(res),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "search_history" => match self.store.list_search_history(12).await {
+                Ok(items) => ok_json(items),
+                Err(e) => err_json(e.to_string()),
+            },
+            "clear_search_history" => match self.store.clear_search_history().await {
+                Ok(()) => ok_json(true),
+                Err(e) => err_json(e.to_string()),
+            },
+            "album" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                if id.is_empty() {
+                    return err_json("Missing album id");
+                }
+                let saved = self
+                    .store
+                    .is_collection_saved(id.to_owned())
+                    .await
+                    .unwrap_or(false);
+                match self.yt.album(id).await {
+                    Ok(album) => ok_json(json!({ "album": album, "saved": saved })),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "playlist" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                if id.is_empty() {
+                    return err_json("Missing playlist id");
+                }
+                let saved = self
+                    .store
+                    .is_collection_saved(id.to_owned())
+                    .await
+                    .unwrap_or(false);
+                match self.yt.playlist(id).await {
+                    Ok(playlist) => ok_json(json!({ "playlist": playlist, "saved": saved })),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "artist" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                if id.is_empty() {
+                    return err_json("Missing artist id");
+                }
+                match self.yt.artist(id).await {
+                    Ok(artist) => ok_json(artist),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "radio" => {
+                let id = args.get("track_id").and_then(Value::as_str).unwrap_or("");
+                let audio_only = args
+                    .get("audio_only")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if id.is_empty() {
+                    return err_json("Missing track_id");
+                }
+                match self.yt.radio_tracks(&TrackId::new(id), audio_only).await {
+                    Ok((tracks, continuation)) => {
+                        ok_json(json!({ "tracks": tracks, "continuation": continuation }))
+                    }
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "resolve_stream" => {
+                let id = args.get("track_id").and_then(Value::as_str).unwrap_or("");
+                let data_saver = args
+                    .get("data_saver")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let bypass_cache = args
+                    .get("bypass_cache")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if id.is_empty() {
+                    return err_json("Missing track_id");
+                }
+                let track_id = TrackId::new(id);
+                if bypass_cache {
+                    let _ = self.store.invalidate_cached_stream(track_id.clone()).await;
+                }
+                let quality = if data_saver {
+                    AudioQuality::DataSaver
+                } else {
+                    AudioQuality::High
+                };
+
+                let stream = if !bypass_cache
+                    && let Ok(Some(cached)) = self.store.get_cached_stream(track_id.clone()).await
+                {
+                    cached
+                } else {
+                    match self.yt.resolve_stream(&track_id, quality, false).await {
+                        Ok(outcome) => {
+                            let _ = self.store.put_cached_stream(outcome.stream.clone()).await;
+                            outcome.stream
+                        }
+                        Err(e) => return err_json(e.to_string()),
+                    }
+                };
+
+                let play_url = self
+                    .proxy
+                    .register(&stream)
+                    .unwrap_or_else(|| stream.url.clone());
+
+                ok_json(json!({
+                    "play_url": play_url,
+                    "direct_url": stream.url,
+                    "mime": stream.mime,
+                    "itag": stream.itag,
+                    "bitrate_kbps": stream.bitrate_kbps,
+                    "source": stream.source.label(),
+                }))
+            }
+            "lyrics" => {
+                let Ok(mut track) = serde_json::from_value::<Track>(
+                    args.get("track").cloned().unwrap_or(Value::Null),
+                ) else {
+                    return err_json("Missing track object");
+                };
+                ok_json(self.resolve_lyrics(&mut track).await)
+            }
+            "liked_list" => match self.store.list_liked().await {
+                Ok(tracks) => ok_json(tracks),
+                Err(e) => err_json(e.to_string()),
+            },
+            "toggle_like" => {
+                let Ok(track) = serde_json::from_value::<Track>(
+                    args.get("track").cloned().unwrap_or(Value::Null),
+                ) else {
+                    return err_json("Missing track object");
+                };
+                match self.store.toggle_like(track).await {
+                    Ok(liked) => {
+                        let ids: Vec<String> = self
+                            .store
+                            .list_liked()
+                            .await
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|t| t.id.as_str().to_owned())
+                            .collect();
+                        ok_json(json!({ "liked": liked, "liked_ids": ids }))
+                    }
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "recent_list" => match self.store.list_recent(60).await {
+                Ok(tracks) => ok_json(tracks),
+                Err(e) => err_json(e.to_string()),
+            },
+            "record_play" => {
+                #[derive(Deserialize)]
+                struct Args {
+                    track: Track,
+                    #[serde(default)]
+                    listened_s: u32,
+                }
+                let Ok(a) = serde_json::from_value::<Args>(args) else {
+                    return err_json("Missing record_play payload");
+                };
+                match self.store.record_play_event(a.track, a.listened_s).await {
+                    Ok(()) => ok_json(true),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "playlists_list" => match self.store.list_playlists().await {
+                Ok(pls) => ok_json(pls),
+                Err(e) => err_json(e.to_string()),
+            },
+            "create_playlist" => {
+                let name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if name.is_empty() {
+                    return err_json("Playlist name cannot be empty");
+                }
+                match self.store.create_playlist(name.to_owned(), None).await {
+                    Ok(pl) => ok_json(pl),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "delete_playlist" => {
+                let Some(id) = args.get("id").and_then(Value::as_i64) else {
+                    return err_json("Missing playlist id");
+                };
+                match self.store.delete_playlist(id).await {
+                    Ok(()) => ok_json(true),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "playlist_tracks" => {
+                let Some(id) = args.get("id").and_then(Value::as_i64) else {
+                    return err_json("Missing playlist id");
+                };
+                match self.store.get_playlist_tracks(id).await {
+                    Ok((playlist, tracks)) => {
+                        ok_json(json!({ "playlist": playlist, "tracks": tracks }))
+                    }
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "add_to_playlist" => {
+                #[derive(Deserialize)]
+                struct Args {
+                    playlist_id: i64,
+                    track: Track,
+                }
+                let Ok(a) = serde_json::from_value::<Args>(args) else {
+                    return err_json("Missing playlist_id or track");
+                };
+                match self
+                    .store
+                    .add_track_to_playlist(a.playlist_id, a.track)
+                    .await
+                {
+                    Ok(()) => ok_json(true),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "saved_collections" => match self.store.list_saved_collections().await {
+                Ok(cols) => ok_json(cols),
+                Err(e) => err_json(e.to_string()),
+            },
+            "toggle_save_collection" => {
+                let Ok(col) = serde_json::from_value::<SavedCollection>(
+                    args.get("collection").cloned().unwrap_or(Value::Null),
+                ) else {
+                    return err_json("Missing collection");
+                };
+                match self.store.toggle_saved_collection(col).await {
+                    Ok(saved) => ok_json(saved),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "trim_memory" => {
+                let _ = self.store.shrink_memory().await;
+                ok_json(true)
+            }
+            _ => err_json(format!("Unknown method: {method}")),
+        }
+    }
+
+    async fn resolve_lyrics(&self, track: &mut Track) -> LyricsModel {
+        if let Ok(Some(cached)) = self.store.get_cached_lyrics(track.id.clone()).await {
+            return cached;
+        }
+
+        let mut yt_lyrics_id: Option<String> = None;
+        if (!track.has_valid_artist() || track.duration_s == 0)
+            && let Ok((details, lid)) = self.yt.track_details_and_lyrics_id(&track.id).await
+        {
+            yt_lyrics_id = lid;
+            if !track.has_valid_artist() && details.has_valid_artist() {
+                track.artists = details.artists;
+            }
+            if track.duration_s == 0 && details.duration_s > 0 {
+                track.duration_s = details.duration_s;
+            }
+        }
+
+        let mut plain_fallback: Option<LyricsModel> = None;
+        let (yt_timed, simp) = tokio::join!(
+            self.yt
+                .youtube_timed_lyrics(&track.id, yt_lyrics_id.as_deref()),
+            self.lyrics.fetch_simpmusic(track),
+        );
+
+        if let Ok(Some(m)) = yt_timed {
+            if m.kind == LyricsKind::Synced {
+                let _ = self.store.put_cached_lyrics(m.clone()).await;
+                return m;
+            }
+            if m.kind == LyricsKind::Plain {
+                plain_fallback = Some(m);
+            }
+        }
+        if let Ok(Some(m)) = simp {
+            if m.kind == LyricsKind::Synced {
+                let _ = self.store.put_cached_lyrics(m.clone()).await;
+                return m;
+            }
+            if m.kind == LyricsKind::Plain && plain_fallback.is_none() {
+                plain_fallback = Some(m);
+            }
+        }
+
+        let (better, lrc) = tokio::join!(
+            self.lyrics.fetch_better_lyrics(track),
+            self.lyrics.fetch_lrclib(track),
+        );
+        if let Ok(Some(m)) = better
+            && m.kind == LyricsKind::Synced
+        {
+            let _ = self.store.put_cached_lyrics(m.clone()).await;
+            return m;
+        }
+        if let Ok(Some(m)) = lrc {
+            if m.kind == LyricsKind::Synced {
+                let _ = self.store.put_cached_lyrics(m.clone()).await;
+                return m;
+            }
+            if m.kind == LyricsKind::Plain && plain_fallback.is_none() {
+                plain_fallback = Some(m);
+            }
+        }
+
+        if let Ok(Some(xml)) = self.yt.youtube_manual_captions_xml(&track.id).await {
+            let lines = parse_youtube_captions_xml(&xml);
+            if lines.len() >= 4 {
+                let model = LyricsModel {
+                    track_id: Some(track.id.clone()),
+                    kind: LyricsKind::Synced,
+                    lines,
+                    plain: String::new(),
+                    provider: String::from("YouTube Captions"),
+                };
+                let _ = self.store.put_cached_lyrics(model.clone()).await;
+                return model;
+            }
+        }
+
+        let final_model = if let Some(p) = plain_fallback {
+            p
+        } else if let Ok(Some(plain)) = self.yt.youtube_plain_lyrics(&track.id).await {
+            LyricsModel {
+                track_id: Some(track.id.clone()),
+                kind: LyricsKind::Plain,
+                lines: Vec::new(),
+                plain,
+                provider: String::from("YouTube Music"),
+            }
+        } else {
+            LyricsModel {
+                track_id: Some(track.id.clone()),
+                kind: LyricsKind::None,
+                lines: Vec::new(),
+                plain: String::new(),
+                provider: String::new(),
+            }
+        };
+        let _ = self.store.put_cached_lyrics(final_model.clone()).await;
+        final_model
+    }
+}
+
+fn parse_search_filter(raw: &str) -> SearchFilter {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "songs" | "brani" => SearchFilter::Songs,
+        "albums" | "album" => SearchFilter::Albums,
+        "artists" | "artisti" => SearchFilter::Artists,
+        "playlists" | "playlist" => SearchFilter::Playlists,
+        "videos" | "video" => SearchFilter::Videos,
+        _ => SearchFilter::All,
+    }
+}
+
+pub fn init_global_engine(data_dir: &str) -> String {
+    if ENGINE.get().is_some() {
+        return ok_json(true);
+    }
+    match MusikAndroidEngine::open(data_dir) {
+        Ok(engine) => {
+            let _ = ENGINE.set(Arc::new(engine));
+            ok_json(true)
+        }
+        Err(err) => {
+            warn!("MusikAndroidEngine::open failed: {err}");
+            err_json(err)
+        }
+    }
+}
+
+pub fn call_global_engine(method: &str, payload: &str) -> String {
+    let Some(engine) = ENGINE.get() else {
+        return err_json("Musik native engine not initialized");
+    };
+    engine.dispatch(method, payload)
+}
+
+#[cfg(target_os = "android")]
+mod jni_bridge {
+    use super::{call_global_engine, err_json, init_global_engine};
+    use jni::EnvUnowned;
+    use jni::objects::{JClass, JObject, JString};
+    use jni::sys::jstring;
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_musik_app_core_MusikNative_nativeInit<'local>(
+        mut unowned_env: EnvUnowned<'local>,
+        _class: JClass<'local>,
+        context: JObject<'local>,
+        data_dir: JString<'local>,
+    ) -> jstring {
+        let outcome = unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            // Initialize Android system TLS certificate verifier once before any reqwest/RustyPipe call
+            let _ = rustls_platform_verifier::android::init_with_env(env, context);
+            let dir = data_dir.to_string();
+            let resp = init_global_engine(&dir);
+            Ok(env.new_string(resp)?.into_raw())
+        });
+        match outcome.into_outcome() {
+            jni::Outcome::Ok(s) => s,
+            jni::Outcome::Err(err) => {
+                tracing::error!("nativeInit JNI error: {err}");
+                std::ptr::null_mut()
+            }
+            jni::Outcome::Panic(_) => std::ptr::null_mut(),
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_musik_app_core_MusikNative_nativeCall<'local>(
+        mut unowned_env: EnvUnowned<'local>,
+        _class: JClass<'local>,
+        method: JString<'local>,
+        payload_json: JString<'local>,
+    ) -> jstring {
+        let outcome = unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
+            let m = method.to_string();
+            let p = payload_json.to_string();
+            let resp = call_global_engine(&m, &p);
+            Ok(env.new_string(resp)?.into_raw())
+        });
+        match outcome.into_outcome() {
+            jni::Outcome::Ok(s) => s,
+            jni::Outcome::Err(err) => {
+                tracing::error!("nativeCall JNI error: {err}");
+                std::ptr::null_mut()
+            }
+            jni::Outcome::Panic(_) => {
+                let _ = err_json("panic");
+                std::ptr::null_mut()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_search_filter_and_envelope() {
+        assert_eq!(parse_search_filter("songs"), SearchFilter::Songs);
+        assert_eq!(parse_search_filter("albums"), SearchFilter::Albums);
+        assert_eq!(parse_search_filter("artists"), SearchFilter::Artists);
+        assert_eq!(parse_search_filter("playlists"), SearchFilter::Playlists);
+        assert_eq!(parse_search_filter("all"), SearchFilter::All);
+
+        let ok = ok_json(json!({"count": 3}));
+        assert!(ok.contains(r#""ok":true"#));
+        assert!(ok.contains(r#""count":3"#));
+
+        let err = err_json("boom");
+        assert!(err.contains(r#""ok":false"#));
+        assert!(err.contains(r#""error":"boom""#));
+    }
+}

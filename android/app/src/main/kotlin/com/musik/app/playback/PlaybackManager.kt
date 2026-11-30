@@ -1,0 +1,464 @@
+package com.musik.app.playback
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.musik.app.data.LyricsModel
+import com.musik.app.data.MusikRepository
+import com.musik.app.data.RepeatMode
+import com.musik.app.data.Track
+import com.musik.app.data.findActiveLyricLine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class LocalPlaybackState(
+    val currentTrack: Track? = null,
+    val queue: List<Track> = emptyList(),
+    val currentIndex: Int = -1,
+    val isPlaying: Boolean = false,
+    val isLoading: Boolean = false,
+    val posMs: Long = 0L,
+    val durMs: Long = 0L,
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
+    val codecBadge: String = "",
+    val lyrics: LyricsModel = LyricsModel(),
+    val activeLyricIndex: Int = -1,
+    val lyricsOffsetMs: Int = 0,
+    val error: String? = null,
+)
+
+/**
+ * Coordinates Media3 `MediaController` with the Rust shared core (`MusikRepository`):
+ * - Resolves YouTube Music audio URLs via loopback `RangeProxy` (zero 403s)
+ * - Prefetches next track 20s before EOF & extends YouTube Music Radio automatically
+ * - Polls position ONLY while actively playing (zero idle battery wakeups!)
+ * - Logs listen history after 10s of genuine playback & fetches 5-provider synced lyrics
+ */
+class PlaybackManager(
+    private val context: Context,
+    private val repo: MusikRepository,
+    private val scope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow(LocalPlaybackState())
+    val state: StateFlow<LocalPlaybackState> = _state.asStateFlow()
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+    private var playJob: Job? = null
+    private var lyricsJob: Job? = null
+    private var pollJob: Job? = null
+    private var prefetchedTrackId: String? = null
+    private var loggedHistoryTrackId: String? = null
+    private var retriedErrorTrackId: String? = null
+    private var listenedAccumMs: Long = 0L
+    private var lastObservedPosMs: Long = 0L
+    private var originalQueue: List<Track> = emptyList()
+    private var dataSaver: Boolean = false
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _state.update { it.copy(isPlaying = isPlaying) }
+            if (isPlaying) startPositionPolling() else stopPositionPolling()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val loading = playbackState == Player.STATE_BUFFERING
+            _state.update { it.copy(isLoading = loading) }
+            if (playbackState == Player.STATE_READY) {
+                val dur = controller?.duration?.takeIf { it > 0L }
+                if (dur != null) {
+                    _state.update { it.copy(durMs = dur) }
+                }
+            } else if (playbackState == Player.STATE_ENDED) {
+                onTrackEnded()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val cur = _state.value.currentTrack
+            if (cur != null && retriedErrorTrackId != cur.id) {
+                retriedErrorTrackId = cur.id
+                val resumeMs = _state.value.posMs.takeIf { it > 1000L } ?: 0L
+                playTrackInternal(cur, startPosMs = resumeMs, bypassCache = true)
+            } else {
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        isPlaying = false,
+                        error = "Errore riproduzione: ${error.localizedMessage ?: "stream non disponibile"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun attach() {
+        if (controllerFuture != null) return
+        val token = SessionToken(context, ComponentName(context, MusikPlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                runCatching { future.get() }.onSuccess { mc ->
+                    controller = mc
+                    mc.addListener(playerListener)
+                    if (mc.isPlaying) {
+                        _state.update { it.copy(isPlaying = true) }
+                        startPositionPolling()
+                    }
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+    }
+
+    fun release() {
+        stopPositionPolling()
+        playJob?.cancel()
+        lyricsJob?.cancel()
+        controller?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        controller = null
+    }
+
+    fun setDataSaver(enabled: Boolean) {
+        dataSaver = enabled
+    }
+
+    fun playTracks(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (tracks.isEmpty()) return
+        val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
+        originalQueue = tracks
+        val activeQueue = if (shuffle) {
+            val head = tracks[safeIdx]
+            val rest = tracks.filterIndexed { i, _ -> i != safeIdx }.shuffled()
+            listOf(head) + rest
+        } else {
+            tracks
+        }
+        val activeIdx = if (shuffle) 0 else safeIdx
+        _state.update {
+            it.copy(
+                queue = activeQueue,
+                currentIndex = activeIdx,
+                shuffle = shuffle,
+                error = null,
+            )
+        }
+        playTrackInternal(activeQueue[activeIdx])
+    }
+
+    fun playSingleWithRadio(track: Track, startPosMs: Long = 0L) {
+        originalQueue = listOf(track)
+        _state.update {
+            it.copy(
+                queue = listOf(track),
+                currentIndex = 0,
+                shuffle = false,
+                error = null,
+            )
+        }
+        playTrackInternal(track, startPosMs = startPosMs)
+        scope.launch(Dispatchers.IO) {
+            repo.radio(track.id, audioOnly = true).onSuccess { radio ->
+                val extras = radio.tracks.filter { it.id != track.id }
+                if (extras.isNotEmpty()) {
+                    _state.update { st ->
+                        if (st.currentTrack?.id == track.id) {
+                            val merged = st.queue + extras
+                            originalQueue = merged
+                            st.copy(queue = merged)
+                        } else {
+                            st
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun playQueueIndex(index: Int) {
+        val q = _state.value.queue
+        if (index !in q.indices) return
+        _state.update { it.copy(currentIndex = index, error = null) }
+        playTrackInternal(q[index])
+    }
+
+    fun enqueueNext(track: Track) {
+        _state.update { st ->
+            if (st.queue.isEmpty()) return@update st
+            val insertAt = (st.currentIndex + 1).coerceIn(0, st.queue.size)
+            val updated = st.queue.toMutableList().apply { add(insertAt, track) }
+            st.copy(queue = updated)
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        _state.update { st ->
+            if (index !in st.queue.indices || index == st.currentIndex) return@update st
+            val updated = st.queue.toMutableList().apply { removeAt(index) }
+            val newIdx = if (index < st.currentIndex) st.currentIndex - 1 else st.currentIndex
+            st.copy(queue = updated, currentIndex = newIdx)
+        }
+    }
+
+    fun togglePlayPause() {
+        val mc = controller ?: return
+        if (mc.isPlaying) {
+            mc.pause()
+        } else {
+            if (mc.playbackState == Player.STATE_IDLE && _state.value.currentTrack != null) {
+                playTrackInternal(_state.value.currentTrack!!, startPosMs = _state.value.posMs)
+            } else {
+                mc.play()
+            }
+        }
+    }
+
+    fun pause() {
+        controller?.pause()
+    }
+
+    fun seekTo(ms: Long) {
+        val clamped = ms.coerceAtLeast(0L)
+        controller?.seekTo(clamped)
+        lastObservedPosMs = clamped
+        _state.update { st ->
+            val idx = if (st.lyrics.isSynced) {
+                findActiveLyricLine(st.lyrics.lines, clamped, st.lyricsOffsetMs)
+            } else -1
+            st.copy(posMs = clamped, activeLyricIndex = idx)
+        }
+    }
+
+    fun next() {
+        val st = _state.value
+        if (st.queue.isEmpty()) return
+        val nextIdx = st.currentIndex + 1
+        if (nextIdx in st.queue.indices) {
+            playQueueIndex(nextIdx)
+        } else if (st.repeat == RepeatMode.ALL) {
+            playQueueIndex(0)
+        }
+    }
+
+    fun previous() {
+        val st = _state.value
+        if (st.posMs > 3_000L) {
+            seekTo(0L)
+            return
+        }
+        val prevIdx = st.currentIndex - 1
+        if (prevIdx in st.queue.indices) {
+            playQueueIndex(prevIdx)
+        } else if (st.repeat == RepeatMode.ALL && st.queue.isNotEmpty()) {
+            playQueueIndex(st.queue.lastIndex)
+        } else {
+            seekTo(0L)
+        }
+    }
+
+    fun toggleShuffle() {
+        _state.update { st ->
+            val nextShuffle = !st.shuffle
+            val cur = st.currentTrack
+            if (cur == null || st.queue.size <= 1) {
+                return@update st.copy(shuffle = nextShuffle)
+            }
+            if (nextShuffle) {
+                if (originalQueue.isEmpty()) originalQueue = st.queue
+                val rest = st.queue.filterIndexed { i, _ -> i != st.currentIndex }.shuffled()
+                st.copy(queue = listOf(cur) + rest, currentIndex = 0, shuffle = true)
+            } else {
+                val restored = originalQueue.ifEmpty { st.queue }
+                val idx = restored.indexOfFirst { it.id == cur.id }.coerceAtLeast(0)
+                st.copy(queue = restored, currentIndex = idx, shuffle = false)
+            }
+        }
+    }
+
+    fun cycleRepeat() {
+        _state.update { it.copy(repeat = it.repeat.next()) }
+    }
+
+    fun adjustLyricsOffset(deltaMs: Int) {
+        _state.update { st ->
+            val next = (st.lyricsOffsetMs + deltaMs).coerceIn(-10_000, 10_000)
+            val line = if (st.lyrics.isSynced) {
+                findActiveLyricLine(st.lyrics.lines, st.posMs, next)
+            } else -1
+            st.copy(lyricsOffsetMs = next, activeLyricIndex = line)
+        }
+    }
+
+    private fun onTrackEnded() {
+        val st = _state.value
+        when {
+            st.repeat == RepeatMode.ONE && st.currentTrack != null -> {
+                seekTo(0L)
+                controller?.play()
+            }
+            st.currentIndex + 1 in st.queue.indices -> {
+                playQueueIndex(st.currentIndex + 1)
+            }
+            st.repeat == RepeatMode.ALL && st.queue.isNotEmpty() -> {
+                playQueueIndex(0)
+            }
+            else -> {
+                _state.update { it.copy(isPlaying = false, isLoading = false) }
+            }
+        }
+    }
+
+    private fun playTrackInternal(
+        track: Track,
+        startPosMs: Long = 0L,
+        bypassCache: Boolean = false,
+    ) {
+        playJob?.cancel()
+        lyricsJob?.cancel()
+        prefetchedTrackId = null
+        loggedHistoryTrackId = null
+        if (!bypassCache) retriedErrorTrackId = null
+        listenedAccumMs = 0L
+        lastObservedPosMs = startPosMs
+
+        _state.update {
+            it.copy(
+                currentTrack = track,
+                isLoading = true,
+                posMs = startPosMs,
+                durMs = track.durationS.toLong() * 1000L,
+                codecBadge = "",
+                lyrics = LyricsModel(),
+                activeLyricIndex = -1,
+                error = null,
+            )
+        }
+
+        // Resolve audio stream via Rust engine + local RangeProxy
+        playJob = scope.launch {
+            val streamRes = repo.resolveStream(
+                trackId = track.id,
+                dataSaver = dataSaver,
+                bypassCache = bypassCache,
+            )
+            streamRes.onSuccess { info ->
+                _state.update { it.copy(codecBadge = info.codecBadge) }
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artistDisplay)
+                    .setAlbumTitle(track.albumTitle)
+                    .apply {
+                        val art = track.sizedThumb(320)
+                        if (art.isNotBlank()) setArtworkUri(Uri.parse(art))
+                    }
+                    .build()
+
+                val mediaItem = MediaItem.Builder()
+                    .setMediaId(track.id)
+                    .setUri(info.playUrl)
+                    .setMediaMetadata(metadata)
+                    .build()
+
+                val mc = controller
+                if (mc != null) {
+                    mc.setMediaItem(mediaItem, startPosMs)
+                    mc.prepare()
+                    mc.play()
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        isPlaying = false,
+                        error = err.message ?: "Impossibile caricare lo stream audio",
+                    )
+                }
+            }
+        }
+
+        // Concurrently resolve 5-provider synced lyrics
+        lyricsJob = scope.launch(Dispatchers.IO) {
+            repo.lyrics(track).onSuccess { model ->
+                _state.update { st ->
+                    if (st.currentTrack?.id != track.id) return@update st
+                    val active = if (model.isSynced) {
+                        findActiveLyricLine(model.lines, st.posMs, st.lyricsOffsetMs)
+                    } else -1
+                    st.copy(lyrics = model, activeLyricIndex = active)
+                }
+            }
+        }
+    }
+
+    private fun startPositionPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                val mc = controller
+                if (mc != null && mc.isPlaying) {
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durMs
+                    val delta = (pos - lastObservedPosMs).coerceIn(0L, 1_500L)
+                    listenedAccumMs += delta
+                    lastObservedPosMs = pos
+
+                    _state.update { st ->
+                        val activeLine = if (st.lyrics.isSynced) {
+                            findActiveLyricLine(st.lyrics.lines, pos, st.lyricsOffsetMs)
+                        } else -1
+                        st.copy(posMs = pos, durMs = dur, activeLyricIndex = activeLine)
+                    }
+
+                    // Log listen history after 10s
+                    val cur = _state.value.currentTrack
+                    if (cur != null && listenedAccumMs >= 10_000L && loggedHistoryTrackId != cur.id) {
+                        loggedHistoryTrackId = cur.id
+                        val secs = (listenedAccumMs / 1000L).toInt()
+                        scope.launch(Dispatchers.IO) { repo.recordPlay(cur, secs) }
+                    }
+
+                    // Prefetch next track stream 20s before EOF
+                    if (dur > 20_000L && (dur - pos) <= 20_000L) {
+                        maybePrefetchNext()
+                    }
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    private fun stopPositionPolling() {
+        pollJob?.cancel()
+        pollJob = null
+    }
+
+    private fun maybePrefetchNext() {
+        val st = _state.value
+        val nextTrack = st.queue.getOrNull(st.currentIndex + 1) ?: return
+        if (prefetchedTrackId == nextTrack.id) return
+        prefetchedTrackId = nextTrack.id
+        scope.launch(Dispatchers.IO) {
+            repo.resolveStream(nextTrack.id, dataSaver = dataSaver, bypassCache = false)
+        }
+    }
+}

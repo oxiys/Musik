@@ -1,0 +1,59 @@
+package com.musik.app
+
+import com.musik.app.data.LyricLine
+import com.musik.app.data.RemoteState
+import com.musik.app.data.findActiveLyricLine
+import com.musik.app.data.formatDurationMs
+import com.musik.app.data.resizeGoogleThumb
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MusikModelsTest {
+
+    @Test
+    fun testFindActiveLyricLineWithOffset() {
+        val lines = listOf(
+            LyricLine(1000L, "First"),
+            LyricLine(5000L, "Second"),
+            LyricLine(9000L, "Third"),
+        )
+        assertEquals(-1, findActiveLyricLine(lines, 500L))
+        assertEquals(0, findActiveLyricLine(lines, 1000L))
+        assertEquals(1, findActiveLyricLine(lines, 6200L))
+        assertEquals(0, findActiveLyricLine(lines, 5200L, offsetMs = 500))
+        assertEquals(2, findActiveLyricLine(lines, 12000L))
+    }
+
+    @Test
+    fun testResizeGoogleThumbAndFormatDuration() {
+        val raw = "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj"
+        assertEquals("https://lh3.googleusercontent.com/abc=w168-h168-l90-rj", resizeGoogleThumb(raw, 168))
+        assertEquals("0:00", formatDurationMs(0L))
+        assertEquals("3:05", formatDurationMs(185_000L))
+    }
+
+    @Test
+    fun testDecodeRemoteStateProtocolV1() {
+        val json = Json { ignoreUnknownKeys = true }
+        val raw = """
+            {
+              "protocol": 1,
+              "device_name": "DESKTOP-OXI",
+              "play_state": "playing",
+              "pos_ms": 42000,
+              "dur_ms": 210000,
+              "volume": 0.75,
+              "muted": false,
+              "shuffle": true,
+              "repeat": "all"
+            }
+        """.trimIndent()
+        val st = json.decodeFromString<RemoteState>(raw)
+        assertEquals("DESKTOP-OXI", st.deviceName)
+        assertTrue(st.isPlaying)
+        assertEquals(42000L, st.posMs)
+        assertTrue(st.shuffle)
+    }
+}
