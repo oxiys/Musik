@@ -1,0 +1,229 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppUi } from "../state.slint";
+import { PillButton, PrimaryButton } from "../components/glass-panel.slint";
+import { GlassSearchInput } from "../components/controls.slint";
+import { AppleIcon } from "../components/icons.slint";
+import { ListRow } from "../components/list-row.slint";
+import { EmptyState, ErrorState, SkeletonBlock } from "../components/states.slint";
+
+// Detail page for Album, YouTube Playlist (with continuation), and Local Playlist (2x2 collage + rename + reorder + filter/sort)
+export component CollectionDetailPage inherits Rectangle {
+    property <string> sort-label: AppUi.detail-sort == 1 ? "Ordine: Titolo"
+                                : AppUi.detail-sort == 2 ? "Ordine: Artista"
+                                : AppUi.detail-sort == 3 ? "Ordine: Durata"
+                                : "Ordine: Predefinito";
+    property <bool> can-reorder-local: AppUi.detail-kind == "local"
+        && AppUi.detail-filter == ""
+        && AppUi.detail-sort == 0;
+
+    background: transparent;
+
+    if AppUi.detail-loading && AppUi.detail-tracks.length == 0 : VerticalLayout {
+        padding: Theme.sp-6;
+        spacing: Theme.sp-4;
+        HorizontalLayout {
+            spacing: Theme.sp-6;
+            SkeletonBlock { width: 180px; height: 180px; border-radius: Theme.radius-l; }
+            VerticalLayout {
+                spacing: Theme.sp-3;
+                alignment: center;
+                SkeletonBlock { width: 280px; height: 28px; }
+                SkeletonBlock { width: 180px; height: 16px; }
+            }
+        }
+        for i in [0, 1, 2, 3, 4] : SkeletonBlock { height: 52px; }
+    }
+
+    if !AppUi.detail-loading && AppUi.detail-error != "" : ErrorState {
+        message: AppUi.detail-error;
+        retry => { AppUi.retry-current-page(); }
+    }
+
+    if !AppUi.detail-loading && AppUi.detail-error == "" : VerticalLayout {
+        padding: Theme.sp-6;
+        spacing: Theme.sp-4;
+
+        // Header with 180px cover (or 2x2 collage for local playlists), metadata, and primary actions
+        HorizontalLayout {
+            spacing: Theme.sp-6;
+            alignment: start;
+
+            Rectangle {
+                width: 180px;
+                height: 180px;
+                border-radius: Theme.radius-l;
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.stroke;
+                clip: true;
+
+                if AppUi.detail-has-cover : Image {
+                    width: 100%;
+                    height: 100%;
+                    source: AppUi.detail-cover;
+                    image-fit: cover;
+                }
+                if !AppUi.detail-has-cover : AppleIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    name: "album";
+                    size: 48px;
+                    icon-color: Theme.text-3;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: end;
+                spacing: Theme.sp-2;
+
+                Text {
+                    text: AppUi.detail-kind == "album" ? "ALBUM"
+                        : AppUi.detail-kind == "local" ? "PLAYLIST LOCALE"
+                        : "PLAYLIST";
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    font-weight: 700;
+                    letter-spacing: 0.7px;
+                    color: Theme.accent;
+                }
+
+                Text {
+                    text: AppUi.detail-title;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.title;
+                    font-weight: 800;
+                    letter-spacing: -0.5px;
+                    color: Theme.text-1;
+                    overflow: elide;
+                }
+
+                if AppUi.detail-subtitle != "" : Text {
+                    text: AppUi.detail-subtitle;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.body;
+                    color: Theme.text-2;
+                    overflow: elide;
+                }
+
+                if AppUi.detail-meta != "" : Text {
+                    text: AppUi.detail-meta;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    color: Theme.text-3;
+                }
+
+                HorizontalLayout {
+                    padding-top: Theme.sp-2;
+                    spacing: Theme.sp-2;
+                    alignment: start;
+
+                    PrimaryButton {
+                        label: "Riproduci";
+                        icon: "play";
+                        enabled: AppUi.detail-tracks.length > 0;
+                        clicked => { AppUi.play-detail-all(false); }
+                    }
+
+                    PillButton {
+                        label: "Casuale";
+                        icon: "shuffle";
+                        clicked => { AppUi.play-detail-all(true); }
+                    }
+
+                    if AppUi.detail-kind != "local" : PillButton {
+                        label: AppUi.detail-saved ? "Salvato" : "Salva in libreria";
+                        icon: AppUi.detail-saved ? "heart-filled" : "heart";
+                        selected: AppUi.detail-saved;
+                        clicked => { AppUi.toggle-save-detail(); }
+                    }
+
+                    if AppUi.detail-kind == "local" : PillButton {
+                        label: "Rinomina";
+                        icon: "edit";
+                        clicked => { AppUi.rename-playlist-dialog-open = true; }
+                    }
+
+                    if AppUi.detail-kind == "local" : PillButton {
+                        label: "Elimina";
+                        icon: "trash";
+                        clicked => { AppUi.delete-local-playlist(AppUi.active-local-playlist-id); }
+                    }
+                }
+            }
+        }
+
+        // Apple inline filter & sort toolbar
+        if AppUi.detail-tracks.length > 0 || AppUi.detail-filter != "" : HorizontalLayout {
+            spacing: Theme.sp-2;
+            alignment: space-between;
+
+            GlassSearchInput {
+                height: 32px;
+                min-width: 200px;
+                preferred-width: 300px;
+                max-width: 340px;
+                placeholder: "Filtra in questa lista…";
+                shortcut-hint: "";
+                text: AppUi.detail-filter;
+                edited(val) => { AppUi.apply-detail-filter(val, AppUi.detail-sort); }
+                submitted(val) => { AppUi.apply-detail-filter(val, AppUi.detail-sort); }
+                cleared => { AppUi.apply-detail-filter("", AppUi.detail-sort); }
+            }
+
+            PillButton {
+                label: root.sort-label;
+                icon: "sort";
+                selected: AppUi.detail-sort != 0;
+                clicked => {
+                    AppUi.apply-detail-filter(AppUi.detail-filter, mod(AppUi.detail-sort + 1, 4));
+                }
+            }
+        }
+
+        // Virtualized tracklist (handles 500+ tracks smoothly)
+        if AppUi.detail-tracks.length == 0 : EmptyState {
+            icon: AppUi.detail-filter != "" ? "search" : "music";
+            title: AppUi.detail-filter != "" ? "Nessun brano trovato" : "Nessun brano";
+            subtitle: AppUi.detail-filter != ""
+                ? "Prova a svuotare il filtro per rivedere tutti i brani."
+                : (AppUi.detail-kind == "local" ? "Aggiungi brani dal menu contestuale (clic destro o ⋯)." : "");
+        }
+
+        if AppUi.detail-tracks.length > 0 : ListView {
+            vertical-stretch: 1;
+            for tr[idx] in AppUi.detail-tracks : ListRow {
+                track: tr;
+                index-number: idx;
+                show-remove: AppUi.detail-kind == "local";
+                show-reorder: root.can-reorder-local;
+                can-move-up: idx > 0;
+                can-move-down: idx + 1 < AppUi.detail-tracks.length;
+                play-clicked => { AppUi.play-detail-track(idx); }
+                like-clicked => { AppUi.toggle-like-track(tr.id); }
+                move-up => { AppUi.move-local-playlist-track(idx, idx - 1); }
+                move-down => { AppUi.move-local-playlist-track(idx, idx + 1); }
+                remove-clicked => { AppUi.remove-local-playlist-track(idx); }
+                menu-clicked(mx, my) => {
+                    AppUi.ctx-x = mx;
+                    AppUi.ctx-y = my;
+                    AppUi.ctx-track-id = tr.id;
+                    AppUi.ctx-track-title = tr.title;
+                    AppUi.ctx-album-id = tr.album-id;
+                    AppUi.ctx-artist-id = tr.artist-id;
+                    AppUi.ctx-open = true;
+                }
+            }
+        }
+
+        if AppUi.detail-has-more : HorizontalLayout {
+            alignment: center;
+            PillButton {
+                label: "Carica altri brani";
+                icon: "down";
+                clicked => { AppUi.load-more-playlist(); }
+            }
+        }
+    }
+}

@@ -1,0 +1,524 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppUi } from "../state.slint";
+import { GlassPanel, PillButton } from "../components/glass-panel.slint";
+import { AppleIcon } from "../components/icons.slint";
+import { ListRow } from "../components/list-row.slint";
+import { MediaShelf } from "../components/media-shelf.slint";
+import { EmptyState, ErrorState, SkeletonBlock } from "../components/states.slint";
+
+// Apple-style removable recent search chip
+component HistoryChip inherits Rectangle {
+    in property <string> query;
+    callback clicked();
+    callback removed();
+
+    height: 32px;
+    border-radius: Theme.radius-pill;
+    background: ta.pressed ? Theme.surface-3
+              : ta.has-hover ? Theme.surface-2
+              : Theme.surface-1;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.stroke-strong : Theme.stroke;
+    animate background { duration: Theme.fast; }
+
+    ta := TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 6px;
+        alignment: center;
+
+        AppleIcon {
+            y: (parent.height - self.height) / 2;
+            name: "recent";
+            size: 13px;
+            icon-color: Theme.text-3;
+        }
+        Text {
+            text: root.query;
+            font-family: Theme.font-sans;
+            font-size: Theme.caption;
+            font-weight: 500;
+            color: Theme.text-1;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - 20px) / 2;
+            border-radius: 10px;
+            background: rm-ta.has-hover ? Theme.surface-3 : transparent;
+            rm-ta := TouchArea {
+                x: 0px; y: 0px; width: 100%; height: 100%;
+                mouse-cursor: pointer;
+                clicked => { root.removed(); }
+            }
+            AppleIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "close";
+                size: 10px;
+                icon-color: Theme.text-3;
+            }
+        }
+    }
+}
+
+// Apple / Spotify Top Result card supporting both side-by-side square card and narrow horizontal banner
+component TopResultCard inherits GlassPanel {
+    in property <bool> horizontal-mode: false;
+
+    height: horizontal-mode ? 112px : 240px;
+    background: top-ta.pressed ? Theme.surface-3
+              : top-ta.has-hover ? Theme.surface-2
+              : Theme.surface-raised;
+    border-width: 1px;
+    border-color: top-ta.has-hover ? Theme.stroke-strong : Theme.stroke;
+    animate background { duration: Theme.fast; }
+    clip: true;
+
+    top-ta := TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            AppUi.open-card(AppUi.search-top-result.kind, AppUi.search-top-result.id);
+        }
+    }
+
+    // Wide side-by-side layout (240px high, aligns exactly with 4x60px top tracks)
+    if !horizontal-mode : VerticalLayout {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        padding: 18px;
+        alignment: space-between;
+
+        Rectangle {
+            width: 100px;
+            height: 100px;
+            border-radius: AppUi.search-top-result.kind == "artist" ? 50px : Theme.radius-m;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.stroke;
+            clip: true;
+
+            Image {
+                width: 100%;
+                height: 100%;
+                source: AppUi.search-top-result.cover;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            padding-right: 58px;
+            spacing: 6px;
+
+            Text {
+                text: AppUi.search-top-result.title;
+                font-family: Theme.font-sans;
+                font-size: 24px;
+                font-weight: 800;
+                letter-spacing: -0.4px;
+                color: Theme.text-1;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    height: 21px;
+                    width: kind-v.preferred-width + 14px;
+                    y: (parent.height - 21px) / 2;
+                    border-radius: Theme.radius-pill;
+                    background: Theme.accent.transparentize(0.84);
+                    kind-v := Text {
+                        x: 0px; y: 0px; width: 100%; height: 100%;
+                        text: AppUi.search-top-result.kind == "artist" ? "ARTISTA"
+                            : AppUi.search-top-result.kind == "album" ? "ALBUM"
+                            : AppUi.search-top-result.kind == "playlist" ? "PLAYLIST"
+                            : "BRANO";
+                        font-family: Theme.font-sans;
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: AppUi.search-top-result.subtitle;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // Compact horizontal banner when content canvas < 820px (e.g. Queue panel open)
+    if horizontal-mode : HorizontalLayout {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        padding: 16px;
+        padding-right: 76px;
+        spacing: 16px;
+
+        Rectangle {
+            width: 80px;
+            height: 80px;
+            y: (parent.height - 80px) / 2;
+            border-radius: AppUi.search-top-result.kind == "artist" ? 40px : Theme.radius-m;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.stroke;
+            clip: true;
+
+            Image {
+                width: 100%;
+                height: 100%;
+                source: AppUi.search-top-result.cover;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 6px;
+
+            Text {
+                text: AppUi.search-top-result.title;
+                font-family: Theme.font-sans;
+                font-size: 22px;
+                font-weight: 800;
+                letter-spacing: -0.3px;
+                color: Theme.text-1;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    height: 21px;
+                    width: kind-h.preferred-width + 14px;
+                    y: (parent.height - 21px) / 2;
+                    border-radius: Theme.radius-pill;
+                    background: Theme.accent.transparentize(0.84);
+                    kind-h := Text {
+                        x: 0px; y: 0px; width: 100%; height: 100%;
+                        text: AppUi.search-top-result.kind == "artist" ? "ARTISTA"
+                            : AppUi.search-top-result.kind == "album" ? "ALBUM"
+                            : AppUi.search-top-result.kind == "playlist" ? "PLAYLIST"
+                            : "BRANO";
+                        font-family: Theme.font-sans;
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: AppUi.search-top-result.subtitle;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // Floating accent Play circle pinned cleanly bottom-right (or vertically centered in horizontal mode)
+    Rectangle {
+        width: 48px;
+        height: 48px;
+        x: parent.width - 66px;
+        y: horizontal-mode ? (parent.height - 48px) / 2 : (parent.height - 66px);
+        border-radius: 24px;
+        background: top-ta.pressed ? Theme.accent.darker(0.15)
+                  : top-ta.has-hover ? Theme.accent.brighter(0.08)
+                  : Theme.accent;
+        animate background { duration: Theme.fast; }
+
+        AppleIcon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "play";
+            size: 19px;
+            icon-color: Theme.text-on-accent;
+        }
+    }
+}
+
+export component SearchPage inherits Rectangle {
+    background: transparent;
+    property <bool> split-top-row: root.width >= 820px;
+
+    VerticalLayout {
+        padding: Theme.sp-6;
+        spacing: Theme.sp-4;
+
+        HorizontalLayout {
+            spacing: Theme.sp-2;
+            alignment: start;
+
+            PillButton { label: "Tutti"; selected: AppUi.search-filter == 0; clicked => { AppUi.submit-search(AppUi.search-query, 0); } }
+            PillButton { label: "Brani"; selected: AppUi.search-filter == 1; clicked => { AppUi.submit-search(AppUi.search-query, 1); } }
+            PillButton { label: "Album"; selected: AppUi.search-filter == 2; clicked => { AppUi.submit-search(AppUi.search-query, 2); } }
+            PillButton { label: "Artisti"; selected: AppUi.search-filter == 3; clicked => { AppUi.submit-search(AppUi.search-query, 3); } }
+            PillButton { label: "Playlist"; selected: AppUi.search-filter == 4; clicked => { AppUi.submit-search(AppUi.search-query, 4); } }
+            PillButton { label: "Video"; selected: AppUi.search-filter == 5; clicked => { AppUi.submit-search(AppUi.search-query, 5); } }
+        }
+
+        if AppUi.search-query == "" : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.sp-4;
+            alignment: start;
+
+            if AppUi.search-history.length > 0 : HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "Ricerche recenti";
+                    font-family: Theme.font-sans;
+                    font-size: Theme.subtitle;
+                    font-weight: 700;
+                    color: Theme.text-1;
+                }
+                PillButton {
+                    label: "Cancella cronologia";
+                    clicked => { AppUi.clear-search-history(); }
+                }
+            }
+
+            if AppUi.search-history.length > 0 : Flickable {
+                height: 40px;
+                content-width: hist-row.preferred-width;
+                interactive: true;
+
+                hist-row := HorizontalLayout {
+                    spacing: Theme.sp-2;
+                    alignment: start;
+                    for q in AppUi.search-history : HistoryChip {
+                        query: q;
+                        clicked => {
+                            AppUi.search-query = q;
+                            AppUi.submit-search(q, AppUi.search-filter);
+                        }
+                        removed => { AppUi.remove-search-history-item(q); }
+                    }
+                }
+            }
+
+            if AppUi.search-history.length == 0 : EmptyState {
+                icon: "search";
+                title: "Cerca su YouTube Music";
+                subtitle: "Premi Ctrl+F per cercare brani, album, artisti o playlist.";
+            }
+        }
+
+        if AppUi.search-query != "" && AppUi.search-loading : VerticalLayout {
+            spacing: Theme.sp-2;
+            vertical-stretch: 1;
+            for i in [0, 1, 2, 3, 4, 5] : SkeletonBlock { height: 54px; }
+        }
+
+        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error != "" : ErrorState {
+            message: AppUi.search-error;
+            retry => { AppUi.submit-search(AppUi.search-query, AppUi.search-filter); }
+        }
+
+        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error == ""
+           && (AppUi.search-filter == 1 || AppUi.search-filter == 5) : ListView {
+            vertical-stretch: 1;
+            for tr[idx] in AppUi.search-tracks : ListRow {
+                track: tr;
+                play-clicked => { AppUi.play-search-track(idx); }
+                like-clicked => { AppUi.toggle-like-track(tr.id); }
+                menu-clicked(mx, my) => {
+                    AppUi.ctx-x = mx;
+                    AppUi.ctx-y = my;
+                    AppUi.ctx-track-id = tr.id;
+                    AppUi.ctx-track-title = tr.title;
+                    AppUi.ctx-album-id = tr.album-id;
+                    AppUi.ctx-artist-id = tr.artist-id;
+                    AppUi.ctx-open = true;
+                }
+            }
+        }
+
+        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error == ""
+           && AppUi.search-filter != 1 && AppUi.search-filter != 5 : ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Theme.sp-6;
+                alignment: start;
+
+                // Wide canvas (>= 820px): Top Result card side-by-side with Top 4 Brani
+                if AppUi.search-filter == 0 && AppUi.search-has-top-result && root.split-top-row : HorizontalLayout {
+                    spacing: Theme.sp-6;
+
+                    VerticalLayout {
+                        width: clamp(root.width * 0.34, 290px, 370px);
+                        alignment: start;
+                        spacing: Theme.sp-3;
+
+                        Text {
+                            text: "Risultato migliore";
+                            font-family: Theme.font-sans;
+                            font-size: Theme.subtitle;
+                            font-weight: 700;
+                            color: Theme.text-1;
+                        }
+
+                        TopResultCard { horizontal-mode: false; }
+                    }
+
+                    if AppUi.search-tracks.length > 0 : VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: start;
+                        spacing: Theme.sp-3;
+
+                        Text {
+                            text: "Brani";
+                            font-family: Theme.font-sans;
+                            font-size: Theme.subtitle;
+                            font-weight: 700;
+                            color: Theme.text-1;
+                        }
+
+                        // Zero spacing so hidden rows (idx >= 4) never inflate vertical height!
+                        VerticalLayout {
+                            spacing: 0px;
+                            for tr[idx] in AppUi.search-tracks : Rectangle {
+                                visible: idx < 4;
+                                height: idx < 4 ? 60px : 0px;
+                                clip: true;
+                                ListRow {
+                                    width: parent.width;
+                                    track: tr;
+                                    play-clicked => { AppUi.play-search-track(idx); }
+                                    like-clicked => { AppUi.toggle-like-track(tr.id); }
+                                    menu-clicked(mx, my) => {
+                                        AppUi.ctx-x = mx;
+                                        AppUi.ctx-y = my;
+                                        AppUi.ctx-track-id = tr.id;
+                                        AppUi.ctx-track-title = tr.title;
+                                        AppUi.ctx-album-id = tr.album-id;
+                                        AppUi.ctx-artist-id = tr.artist-id;
+                                        AppUi.ctx-open = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Narrow canvas (< 820px, e.g. Queue panel open): stack full-width Top Result above Brani
+                if AppUi.search-filter == 0 && AppUi.search-has-top-result && !root.split-top-row : VerticalLayout {
+                    spacing: Theme.sp-6;
+                    alignment: start;
+
+                    VerticalLayout {
+                        spacing: Theme.sp-3;
+                        Text {
+                            text: "Risultato migliore";
+                            font-family: Theme.font-sans;
+                            font-size: Theme.subtitle;
+                            font-weight: 700;
+                            color: Theme.text-1;
+                        }
+                        TopResultCard { horizontal-mode: true; }
+                    }
+
+                    if AppUi.search-tracks.length > 0 : VerticalLayout {
+                        spacing: Theme.sp-3;
+                        Text {
+                            text: "Brani";
+                            font-family: Theme.font-sans;
+                            font-size: Theme.subtitle;
+                            font-weight: 700;
+                            color: Theme.text-1;
+                        }
+                        VerticalLayout {
+                            spacing: 0px;
+                            for tr[idx] in AppUi.search-tracks : Rectangle {
+                                visible: idx < 4;
+                                height: idx < 4 ? 60px : 0px;
+                                clip: true;
+                                ListRow {
+                                    width: parent.width;
+                                    track: tr;
+                                    play-clicked => { AppUi.play-search-track(idx); }
+                                    like-clicked => { AppUi.toggle-like-track(tr.id); }
+                                    menu-clicked(mx, my) => {
+                                        AppUi.ctx-x = mx;
+                                        AppUi.ctx-y = my;
+                                        AppUi.ctx-track-id = tr.id;
+                                        AppUi.ctx-track-title = tr.title;
+                                        AppUi.ctx-album-id = tr.album-id;
+                                        AppUi.ctx-artist-id = tr.artist-id;
+                                        AppUi.ctx-open = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Fallback full track list if no top result or non-All filter
+                if (AppUi.search-filter != 0 || !AppUi.search-has-top-result) && AppUi.search-tracks.length > 0 : VerticalLayout {
+                    spacing: Theme.sp-2;
+                    Text {
+                        text: "Brani";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+                    for tr[idx] in AppUi.search-tracks : ListRow {
+                        track: tr;
+                        play-clicked => { AppUi.play-search-track(idx); }
+                        like-clicked => { AppUi.toggle-like-track(tr.id); }
+                        menu-clicked(mx, my) => {
+                            AppUi.ctx-x = mx;
+                            AppUi.ctx-y = my;
+                            AppUi.ctx-track-id = tr.id;
+                            AppUi.ctx-track-title = tr.title;
+                            AppUi.ctx-album-id = tr.album-id;
+                            AppUi.ctx-artist-id = tr.artist-id;
+                            AppUi.ctx-open = true;
+                        }
+                    }
+                }
+
+                if AppUi.search-albums.length > 0 : MediaShelf {
+                    title: "Album";
+                    items: AppUi.search-albums;
+                    card-clicked(k, id) => { AppUi.open-card(k, id); }
+                }
+
+                if AppUi.search-artists.length > 0 : MediaShelf {
+                    title: "Artisti";
+                    items: AppUi.search-artists;
+                    card-clicked(k, id) => { AppUi.open-card(k, id); }
+                }
+
+                if AppUi.search-playlists.length > 0 : MediaShelf {
+                    title: "Playlist";
+                    items: AppUi.search-playlists;
+                    card-clicked(k, id) => { AppUi.open-card(k, id); }
+                }
+            }
+        }
+    }
+}

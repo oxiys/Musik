@@ -1,0 +1,91 @@
+import { Theme } from "../theme.slint";
+import { PrimaryButton } from "glass-panel.slint";
+import { AppleIcon } from "icons.slint";
+
+// Static Skeleton placeholder — zero infinite shimmer animations
+export component SkeletonBlock inherits Rectangle {
+    background: Theme.surface-1;
+    border-radius: Theme.radius-m;
+    border-width: 1px;
+    border-color: Theme.stroke;
+}
+
+export component SkeletonShelf inherits VerticalLayout {
+    spacing: Theme.sp-3;
+    SkeletonBlock { width: 180px; height: 22px; }
+    HorizontalLayout {
+        spacing: 12px;
+        for i in [0, 1, 2, 3, 4] : SkeletonBlock {
+            width: 176px;
+            height: 220px;
+            border-radius: Theme.radius-l;
+        }
+    }
+}
+
+export component EmptyState inherits VerticalLayout {
+    in property <string> icon: "music";
+    in property <string> title: "Nessun elemento";
+    in property <string> subtitle: "";
+    alignment: center;
+    spacing: Theme.sp-3;
+    padding: Theme.sp-8;
+
+    HorizontalLayout {
+        alignment: center;
+        AppleIcon {
+            name: icon;
+            size: 38px;
+            icon-color: Theme.text-3;
+        }
+    }
+    Text {
+        text: title;
+        font-family: Theme.font-sans;
+        font-size: Theme.subtitle;
+        font-weight: 600;
+        color: Theme.text-1;
+        horizontal-alignment: center;
+    }
+    if subtitle != "" : Text {
+        text: subtitle;
+        font-family: Theme.font-sans;
+        font-size: Theme.body;
+        color: Theme.text-2;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component ErrorState inherits VerticalLayout {
+    in property <string> message: "Impossibile caricare i dati";
+    callback retry();
+    alignment: center;
+    spacing: Theme.sp-4;
+    padding: Theme.sp-8;
+
+    HorizontalLayout {
+        alignment: center;
+        AppleIcon {
+            name: "warning";
+            size: 38px;
+            icon-color: Theme.danger;
+        }
+    }
+    Text {
+        text: message;
+        font-family: Theme.font-sans;
+        font-size: Theme.body;
+        color: Theme.text-2;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: center;
+        PrimaryButton {
+            label: "Riprova";
+            icon: "refresh";
+            clicked => { root.retry(); }
+        }
+    }
+}

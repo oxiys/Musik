@@ -1,0 +1,17 @@
+[package]
+name = "glassmusic-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glassmusic-core.workspace = true
+raw-window-handle.workspace = true
+souvlaki.workspace = true
+tray-icon.workspace = true
+muda.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true

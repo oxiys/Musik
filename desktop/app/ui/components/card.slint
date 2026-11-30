@@ -1,0 +1,100 @@
+import { Theme } from "../theme.slint";
+import { CardItem } from "../models.slint";
+import { AppleIcon } from "icons.slint";
+
+// Apple Music borderless editorial MediaCard: large artwork, floating frosted Play circle, clean typography
+export component MediaCard inherits Rectangle {
+    in property <CardItem> item;
+    callback clicked();
+
+    width: 176px;
+    height: 238px;
+    border-radius: Theme.radius-l;
+    background: ta.pressed ? Theme.surface-2 : ta.has-hover ? Theme.surface-1 : transparent;
+    animate background { duration: Theme.fast; easing: ease-out; }
+
+    ta := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: Theme.sp-2;
+
+        Rectangle {
+            width: 160px;
+            height: 160px;
+            border-radius: item.kind == "artist" ? 80px : Theme.radius-m;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.stroke;
+            clip: true;
+
+            Image {
+                width: 100%;
+                height: 100%;
+                source: item.cover;
+                image-fit: cover;
+            }
+
+            // Soft Apple hover scrim
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                background: @linear-gradient(180deg, #00000000 40%, #00000070 100%);
+                opacity: ta.has-hover ? 1.0 : 0.0;
+                animate opacity { duration: Theme.normal; easing: ease-out; }
+            }
+
+            // Floating frosted Play button gliding smoothly up on hover (mathematically centered!)
+            Rectangle {
+                x: parent.width - 48px;
+                y: ta.has-hover ? (parent.height - 48px) : (parent.height - 38px);
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                background: Theme.accent;
+                opacity: ta.has-hover ? 1.0 : 0.0;
+                animate y { duration: Theme.normal; easing: ease-out; }
+                animate opacity { duration: Theme.fast; easing: ease-out; }
+
+                AppleIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    name: "play";
+                    size: 16px;
+                    icon-color: Theme.text-on-accent;
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+            padding-left: 2px;
+            padding-right: 2px;
+
+            Text {
+                text: item.title;
+                font-family: Theme.font-sans;
+                font-size: Theme.body;
+                font-weight: 600;
+                color: Theme.text-1;
+                horizontal-alignment: item.kind == "artist" ? center : left;
+                overflow: elide;
+            }
+            Text {
+                text: item.subtitle;
+                font-family: Theme.font-sans;
+                font-size: Theme.caption;
+                color: Theme.text-2;
+                horizontal-alignment: item.kind == "artist" ? center : left;
+                overflow: elide;
+            }
+        }
+    }
+}

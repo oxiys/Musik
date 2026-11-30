@@ -1,0 +1,132 @@
+import { Theme } from "../theme.slint";
+import { AppUi } from "../state.slint";
+import { IconButton, PillButton, PrimaryButton } from "glass-panel.slint";
+import { AppleIcon } from "icons.slint";
+
+export component ToastOverlay inherits Rectangle {
+    visible: AppUi.toast-visible;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    if AppUi.toast-visible : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 108px;
+        width: clamp(toast-row.preferred-width, 200px, min(520px, max(200px, parent.width - 48px)));
+        height: 40px;
+        border-radius: Theme.radius-pill;
+        background: Theme.surface-overlay;
+        border-width: 1px;
+        border-color: Theme.stroke-strong;
+
+        toast-row := HorizontalLayout {
+            padding-left: Theme.sp-4;
+            padding-right: Theme.sp-4;
+            alignment: center;
+            Text {
+                text: AppUi.toast-text;
+                font-family: Theme.font-sans;
+                font-size: Theme.body;
+                font-weight: 500;
+                color: Theme.text-1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component HealthBanner inherits Rectangle {
+    visible: AppUi.health-banner-visible;
+    height: AppUi.health-banner-visible ? 40px : 0px;
+    background: Theme.surface-2;
+    border-radius: Theme.radius-m;
+    border-width: 1px;
+    border-color: Theme.danger;
+
+    HorizontalLayout {
+        padding-left: Theme.sp-3;
+        padding-right: Theme.sp-2;
+        spacing: Theme.sp-3;
+
+        AppleIcon {
+            y: (parent.height - self.height) / 2;
+            name: "warning";
+            size: 16px;
+            icon-color: Theme.danger;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: AppUi.health-banner-text;
+            font-family: Theme.font-sans;
+            font-size: Theme.caption;
+            color: Theme.text-1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: "close";
+            icon-size: 13px;
+            btn-size: 28px;
+            clicked => { AppUi.dismiss-health-banner(); }
+        }
+    }
+}
+
+export component YtDlpPromptDialog inherits Rectangle {
+    visible: AppUi.ytdlp-prompt-visible;
+    width: 100%;
+    height: 100%;
+    background: #00000077;
+
+    TouchArea {}
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 440px;
+        height: dialog-col.preferred-height;
+        border-radius: Theme.radius-xl;
+        background: Theme.surface-overlay;
+        border-width: 1px;
+        border-color: Theme.stroke-strong;
+
+        dialog-col := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            padding: Theme.sp-6;
+            spacing: Theme.sp-4;
+
+            Text {
+                text: "Scaricare yt-dlp come ripiego (Livello 3)?";
+                font-family: Theme.font-sans;
+                font-size: Theme.subtitle;
+                font-weight: 700;
+                color: Theme.text-1;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "I livelli L1 e L2 non hanno potuto risolvere questo brano. Musik può scaricare yt-dlp.exe in %LocalAppData%\\GlassMusic\\tools per tentare l'estrazione.";
+                font-family: Theme.font-sans;
+                font-size: Theme.body;
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.sp-2;
+                PillButton {
+                    label: "Annulla";
+                    clicked => { AppUi.confirm-ytdlp(false); }
+                }
+                PrimaryButton {
+                    label: "Scarica yt-dlp";
+                    icon: "download";
+                    clicked => { AppUi.confirm-ytdlp(true); }
+                }
+            }
+        }
+    }
+}

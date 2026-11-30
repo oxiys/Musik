@@ -1,0 +1,189 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppUi } from "../state.slint";
+import { GlassPanel, PillButton, PrimaryButton } from "../components/glass-panel.slint";
+import { ListRow } from "../components/list-row.slint";
+import { MediaShelf } from "../components/media-shelf.slint";
+import { ErrorState, SkeletonBlock } from "../components/states.slint";
+
+export component ArtistPage inherits Rectangle {
+    // 0 = Panoramica, 1 = Album, 2 = Singoli ed EP, 3 = Artisti simili
+    property <int> section-tab: 0;
+    property <string> bound-id: AppUi.artist-id;
+    changed bound-id => { root.section-tab = 0; }
+
+    background: transparent;
+
+    if AppUi.artist-loading && AppUi.artist-name == "" : VerticalLayout {
+        padding: Theme.sp-6;
+        spacing: Theme.sp-4;
+        SkeletonBlock { height: 204px; border-radius: Theme.radius-l; }
+        for i in [0, 1, 2, 3, 4] : SkeletonBlock { height: 56px; }
+    }
+
+    if !AppUi.artist-loading && AppUi.artist-error != "" : ErrorState {
+        message: AppUi.artist-error;
+        retry => { AppUi.retry-current-page(); }
+    }
+
+    if !AppUi.artist-loading && AppUi.artist-error == "" : ScrollView {
+        VerticalLayout {
+            padding: Theme.sp-6;
+            spacing: Theme.sp-6;
+            alignment: start;
+
+            GlassPanel {
+                height: 204px;
+                elevated: true;
+                clip: true;
+
+                if AppUi.artist-has-banner : Image {
+                    width: 100%;
+                    height: 100%;
+                    source: AppUi.artist-banner;
+                    image-fit: cover;
+                    opacity: 0.54;
+                }
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    background: @linear-gradient(125deg, AppUi.artist-accent.transparentize(0.60) 0%, #0a0b10d0 100%);
+                }
+
+                VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    padding: Theme.sp-6;
+                    alignment: end;
+                    spacing: Theme.sp-3;
+
+                    Text {
+                        text: AppUi.artist-name;
+                        font-family: Theme.font-sans;
+                        font-size: Theme.display;
+                        font-weight: 800;
+                        letter-spacing: -0.8px;
+                        color: #ffffff;
+                        overflow: elide;
+                    }
+
+                    HorizontalLayout {
+                        spacing: Theme.sp-2;
+                        alignment: start;
+                        PrimaryButton {
+                            label: "Riproduci";
+                            icon: "play";
+                            enabled: AppUi.artist-tracks.length > 0;
+                            clicked => { AppUi.play-artist-top(); }
+                        }
+                        PillButton {
+                            label: "Avvia radio artista";
+                            icon: "radio";
+                            clicked => { AppUi.play-artist-radio(); }
+                        }
+                    }
+                }
+            }
+
+            // Quick section jump pills (Apple Music segmented style)
+            HorizontalLayout {
+                spacing: Theme.sp-2;
+                alignment: start;
+
+                PillButton { label: "Panoramica"; selected: root.section-tab == 0; clicked => { root.section-tab = 0; } }
+                if AppUi.artist-albums.length > 0 : PillButton { label: "Album (\{AppUi.artist-albums.length})"; selected: root.section-tab == 1; clicked => { root.section-tab = 1; } }
+                if AppUi.artist-singles.length > 0 : PillButton { label: "Singoli ed EP (\{AppUi.artist-singles.length})"; selected: root.section-tab == 2; clicked => { root.section-tab = 2; } }
+                if AppUi.artist-similar.length > 0 : PillButton { label: "Artisti simili"; selected: root.section-tab == 3; clicked => { root.section-tab = 3; } }
+            }
+
+            if root.section-tab == 0 && AppUi.artist-tracks.length > 0 : VerticalLayout {
+                spacing: Theme.sp-2;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: "Brani più popolari";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+                    if AppUi.artist-tracks.length > 5 : PillButton {
+                        label: AppUi.artist-show-all-tracks ? "Mostra meno" : "Mostra altri";
+                        clicked => { AppUi.artist-show-all-tracks = !AppUi.artist-show-all-tracks; }
+                    }
+                }
+
+                // Zero spacing on inner container so collapsed rows (idx >= 5) add no phantom vertical gap
+                VerticalLayout {
+                    spacing: 0px;
+                    for tr[idx] in AppUi.artist-tracks : Rectangle {
+                        visible: AppUi.artist-show-all-tracks || idx < 5;
+                        height: (AppUi.artist-show-all-tracks || idx < 5) ? 60px : 0px;
+                        clip: true;
+                        ListRow {
+                            width: parent.width;
+                            track: tr;
+                            index-number: idx;
+                            play-clicked => { AppUi.play-artist-track(idx); }
+                            like-clicked => { AppUi.toggle-like-track(tr.id); }
+                            menu-clicked(mx, my) => {
+                                AppUi.ctx-x = mx;
+                                AppUi.ctx-y = my;
+                                AppUi.ctx-track-id = tr.id;
+                                AppUi.ctx-track-title = tr.title;
+                                AppUi.ctx-album-id = tr.album-id;
+                                AppUi.ctx-artist-id = tr.artist-id;
+                                AppUi.ctx-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (root.section-tab == 0 || root.section-tab == 1) && AppUi.artist-albums.length > 0 : MediaShelf {
+                title: "Album";
+                items: AppUi.artist-albums;
+                card-clicked(k, id) => { AppUi.open-card(k, id); }
+            }
+
+            if (root.section-tab == 0 || root.section-tab == 2) && AppUi.artist-singles.length > 0 : MediaShelf {
+                title: "Singoli ed EP";
+                items: AppUi.artist-singles;
+                card-clicked(k, id) => { AppUi.open-card(k, id); }
+            }
+
+            if (root.section-tab == 0 || root.section-tab == 3) && AppUi.artist-similar.length > 0 : MediaShelf {
+                title: "Artisti simili";
+                items: AppUi.artist-similar;
+                card-clicked(k, id) => { AppUi.open-card(k, id); }
+            }
+
+            if root.section-tab == 0 && AppUi.artist-desc != "" : GlassPanel {
+                VerticalLayout {
+                    padding: Theme.sp-4;
+                    spacing: Theme.sp-2;
+                    Text {
+                        text: "Informazioni";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+                    Text {
+                        text: AppUi.artist-desc;
+                        font-family: Theme.font-sans;
+                        font-size: Theme.body;
+                        color: Theme.text-2;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

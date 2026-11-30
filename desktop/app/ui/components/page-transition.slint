@@ -1,0 +1,21 @@
+import { Theme } from "../theme.slint";
+
+// Page entrance: content fades in while gliding up 14px (iOS/Apple Music style push).
+// Each page is created by an `if`, so a fresh instance plays the entrance once. A one-shot
+// Timer flips `shown` on the first tick so the change is animated (not folded into init).
+export component PageTransition inherits Rectangle {
+    property <bool> shown: false;
+
+    opacity: shown ? 1.0 : 0.0;
+    y: shown ? 0px : 14px;
+    animate opacity { duration: Theme.animations-enabled ? 200ms : 0ms; easing: ease-out; }
+    animate y { duration: Theme.animations-enabled ? 320ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    Timer {
+        interval: 1ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+
+    @children
+}

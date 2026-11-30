@@ -1,0 +1,540 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppUi, LyricsState, NowPlaying, SettingsState } from "../state.slint";
+import { GlassPanel, PillButton, PrimaryButton } from "../components/glass-panel.slint";
+import { GlassSlider, GlassSwitch } from "../components/controls.slint";
+
+component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> description: "";
+    alignment: space-between;
+    spacing: Theme.sp-4;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: label;
+            font-family: Theme.font-sans;
+            font-size: Theme.body-strong;
+            font-weight: 500;
+            color: Theme.text-1;
+        }
+        if description != "" : Text {
+            text: description;
+            font-family: Theme.font-sans;
+            font-size: Theme.caption;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+    }
+
+    @children
+}
+
+component SettingsEqBandRow inherits HorizontalLayout {
+    in property <string> freq;
+    in property <int> db;
+    callback changed-db(int);
+
+    height: 28px;
+    spacing: Theme.sp-3;
+
+    Text {
+        width: 52px;
+        text: root.freq;
+        font-family: Theme.font-sans;
+        font-size: Theme.caption;
+        font-weight: 600;
+        color: Theme.text-2;
+        vertical-alignment: center;
+    }
+
+    GlassSlider {
+        horizontal-stretch: 1;
+        y: (parent.height - self.height) / 2;
+        value: root.db;
+        minimum: -12;
+        maximum: 12;
+        committed(v) => { root.changed-db(round(v)); }
+    }
+
+    Text {
+        width: 50px;
+        text: root.db > 0 ? "+\{root.db} dB" : "\{root.db} dB";
+        font-family: Theme.font-sans;
+        font-size: Theme.caption;
+        font-weight: 600;
+        color: root.db == 0 ? Theme.text-3 : Theme.accent;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    background: transparent;
+
+    ScrollView {
+        VerticalLayout {
+            padding: Theme.sp-6;
+            spacing: Theme.sp-4;
+            alignment: start;
+
+            Text {
+                text: "Impostazioni";
+                font-family: Theme.font-sans;
+                font-size: Theme.title;
+                font-weight: 800;
+                letter-spacing: -0.5px;
+                color: Theme.text-1;
+            }
+
+            // Musik Connect — Telecomando smartphone (Wi-Fi locale)
+            GlassPanel {
+                VerticalLayout {
+                    padding: Theme.sp-4;
+                    spacing: Theme.sp-4;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        spacing: Theme.sp-3;
+
+                        Text {
+                            text: "Musik Connect · Telecomando telefono";
+                            font-family: Theme.font-sans;
+                            font-size: Theme.subtitle;
+                            font-weight: 700;
+                            color: Theme.text-1;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            height: 24px;
+                            width: remote-pill-row.preferred-width + 18px;
+                            y: (parent.height - 24px) / 2;
+                            border-radius: Theme.radius-pill;
+                            background: SettingsState.remote-listening
+                                ? (SettingsState.remote-clients-count > 0 ? #30d15826 : Theme.accent.transparentize(0.84))
+                                : Theme.surface-2;
+                            border-width: 1px;
+                            border-color: SettingsState.remote-listening
+                                ? (SettingsState.remote-clients-count > 0 ? #30d15866 : Theme.accent.transparentize(0.55))
+                                : Theme.stroke;
+
+                            remote-pill-row := HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                spacing: 6px;
+                                alignment: center;
+
+                                Rectangle {
+                                    width: 7px;
+                                    height: 7px;
+                                    y: (parent.height - 7px) / 2;
+                                    border-radius: 3.5px;
+                                    background: SettingsState.remote-listening
+                                        ? (SettingsState.remote-clients-count > 0 ? #30d158 : Theme.accent)
+                                        : Theme.text-3;
+                                }
+
+                                Text {
+                                    text: SettingsState.remote-status-text;
+                                    font-family: Theme.font-sans;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    color: SettingsState.remote-listening
+                                        ? (SettingsState.remote-clients-count > 0 ? #30d158 : Theme.accent)
+                                        : Theme.text-3;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        label: "Abilita Musik Connect su Wi-Fi locale";
+                        description: "Controlla riproduzione, volume, cerca brani, coda e testi sincronizzati dal telefono (nessun account o cloud).";
+                        GlassSwitch {
+                            checked: SettingsState.remote-enabled;
+                            toggled(v) => { SettingsState.apply-remote-enabled(v); }
+                        }
+                    }
+
+                    if SettingsState.remote-enabled && SettingsState.remote-listening : Rectangle {
+                        height: 1px;
+                        background: Theme.stroke;
+                    }
+
+                    if SettingsState.remote-enabled && SettingsState.remote-listening : HorizontalLayout {
+                        spacing: Theme.sp-4;
+
+                        // Crisp white Apple-style QR frame
+                        Rectangle {
+                            width: 154px;
+                            height: 154px;
+                            border-radius: 14px;
+                            background: #ffffff;
+                            border-width: 1px;
+                            border-color: Theme.stroke-strong;
+                            clip: true;
+
+                            if SettingsState.remote-has-qr : Image {
+                                x: 6px;
+                                y: 6px;
+                                width: 142px;
+                                height: 142px;
+                                source: SettingsState.remote-qr;
+                                image-fit: contain;
+                                image-rendering: pixelated;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: Theme.sp-2;
+
+                            Text {
+                                text: "Inquadra il QR dal telefono";
+                                font-family: Theme.font-sans;
+                                font-size: 15px;
+                                font-weight: 700;
+                                color: Theme.text-1;
+                            }
+
+                            Text {
+                                text: "Collega lo smartphone allo stesso Wi-Fi del PC e scansiona il codice con la fotocamera. Su Android/Chrome puoi toccare \"Aggiungi a schermata Home\" per usarla come app.";
+                                font-family: Theme.font-sans;
+                                font-size: Theme.caption;
+                                color: Theme.text-2;
+                                wrap: word-wrap;
+                            }
+
+                            Rectangle {
+                                height: 30px;
+                                border-radius: Theme.radius-s;
+                                background: Theme.surface-1;
+                                border-width: 1px;
+                                border-color: Theme.stroke;
+
+                                Text {
+                                    x: 10px;
+                                    y: 0px;
+                                    width: parent.width - 20px;
+                                    height: 100%;
+                                    text: SettingsState.remote-addr;
+                                    font-family: "Consolas";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text-1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: Theme.sp-2;
+                                padding-top: 2px;
+                                alignment: start;
+
+                                PrimaryButton {
+                                    label: "Copia link";
+                                    icon: "link";
+                                    clicked => { SettingsState.copy-remote-url(); }
+                                }
+                                PillButton {
+                                    label: "Rigenera QR";
+                                    icon: "refresh";
+                                    clicked => { SettingsState.regenerate-remote-token(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Aspetto
+            GlassPanel {
+                VerticalLayout {
+                    padding: Theme.sp-4;
+                    spacing: Theme.sp-4;
+
+                    Text {
+                        text: "Aspetto e vetro";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+
+                    SettingRow {
+                        label: "Tema";
+                        description: "Segui Windows 11 oppure forza tema scuro o chiaro.";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton { label: "Sistema"; selected: SettingsState.theme-mode == 0; clicked => { SettingsState.apply-theme-mode(0); } }
+                            PillButton { label: "Scuro"; selected: SettingsState.theme-mode == 1; clicked => { SettingsState.apply-theme-mode(1); } }
+                            PillButton { label: "Chiaro"; selected: SettingsState.theme-mode == 2; clicked => { SettingsState.apply-theme-mode(2); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Colore accento";
+                        description: "Dinamico dalla copertina attiva, viola-magenta Musik o accento di Windows.";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton { label: "Dinamico"; selected: SettingsState.accent-mode == 0; clicked => { SettingsState.apply-accent-mode(0); } }
+                            PillButton { label: "Musik"; selected: SettingsState.accent-mode == 1; clicked => { SettingsState.apply-accent-mode(1); } }
+                            PillButton { label: "Windows"; selected: SettingsState.accent-mode == 2; clicked => { SettingsState.apply-accent-mode(2); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Intensità copertina (\{SettingsState.cover-intensity}%)";
+                        description: "0% = sfondo neutro/Mica; 80% = vetro tinto dalla copertina.";
+                        GlassSlider {
+                            value: SettingsState.cover-intensity;
+                            minimum: 0;
+                            maximum: 100;
+                            committed(v) => { SettingsState.apply-cover-intensity(round(v)); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Animazioni";
+                        description: "Transizioni e micro-animazioni dell'interfaccia, anche con gli effetti di animazione di Windows disattivati.";
+                        GlassSwitch {
+                            checked: SettingsState.animations;
+                            toggled(v) => { SettingsState.apply-animations(v); }
+                        }
+                    }
+                }
+            }
+
+            // Riproduzione & Equalizzatore
+            GlassPanel {
+                VerticalLayout {
+                    padding: Theme.sp-4;
+                    spacing: Theme.sp-4;
+
+                    Text {
+                        text: "Riproduzione ed Equalizzatore";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+
+                    SettingRow {
+                        label: "Qualità audio";
+                        description: "Alta: Opus 160k (251) → AAC 128k (140). Risparmio: 50–70k.";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton { label: "Alta"; selected: SettingsState.audio-quality == 0; clicked => { SettingsState.apply-audio-quality(0); } }
+                            PillButton { label: "Risparmio"; selected: SettingsState.audio-quality == 1; clicked => { SettingsState.apply-audio-quality(1); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Solo audio nella radio";
+                        description: "Preferisce tracce ufficiali (Song) rispetto a video musicali UGC.";
+                        GlassSwitch {
+                            checked: SettingsState.audio-only-radio;
+                            toggled(v) => { SettingsState.apply-audio-only-radio(v); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Normalizzazione volume (ReplayGain)";
+                        description: "Applica replaygain=track su libmpv.";
+                        GlassSwitch {
+                            checked: SettingsState.replaygain;
+                            toggled(v) => { SettingsState.apply-replaygain(v); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Equalizzatore audio (6 bande)";
+                        description: "Filtro DSP nativo libmpv a costo RAM zero. Preset o regolazione fine in dB.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            PillButton { label: "Flat"; selected: SettingsState.eq-preset == 0; clicked => { SettingsState.apply-eq-preset(0); } }
+                            PillButton { label: "Bass"; selected: SettingsState.eq-preset == 1; clicked => { SettingsState.apply-eq-preset(1); } }
+                            PillButton { label: "Vocal"; selected: SettingsState.eq-preset == 2; clicked => { SettingsState.apply-eq-preset(2); } }
+                            PillButton { label: "Notte"; selected: SettingsState.eq-preset == 3; clicked => { SettingsState.apply-eq-preset(3); } }
+                            PillButton { label: "Alti"; selected: SettingsState.eq-preset == 4; clicked => { SettingsState.apply-eq-preset(4); } }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        padding-left: Theme.sp-2;
+                        padding-right: Theme.sp-2;
+                        SettingsEqBandRow { freq: "60 Hz";  db: SettingsState.eq-b0; changed-db(v) => { SettingsState.apply-eq-band(0, v); } }
+                        SettingsEqBandRow { freq: "170 Hz"; db: SettingsState.eq-b1; changed-db(v) => { SettingsState.apply-eq-band(1, v); } }
+                        SettingsEqBandRow { freq: "400 Hz"; db: SettingsState.eq-b2; changed-db(v) => { SettingsState.apply-eq-band(2, v); } }
+                        SettingsEqBandRow { freq: "1 kHz";  db: SettingsState.eq-b3; changed-db(v) => { SettingsState.apply-eq-band(3, v); } }
+                        SettingsEqBandRow { freq: "3.5 kHz"; db: SettingsState.eq-b4; changed-db(v) => { SettingsState.apply-eq-band(4, v); } }
+                        SettingsEqBandRow { freq: "10 kHz"; db: SettingsState.eq-b5; changed-db(v) => { SettingsState.apply-eq-band(5, v); } }
+                    }
+                }
+            }
+
+            // Generale, Sleep Timer e Testi
+            GlassPanel {
+                VerticalLayout {
+                    padding: Theme.sp-4;
+                    spacing: Theme.sp-4;
+
+                    Text {
+                        text: "Generale, Sleep Timer e testi";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+
+                    SettingRow {
+                        label: NowPlaying.sleep-timer-active
+                            ? "Sleep Timer (attivo: \{NowPlaying.sleep-timer-text})"
+                            : "Sleep Timer";
+                        description: "Mette automaticamente in pausa la riproduzione allo scadere del timer.";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            PillButton { label: "Off";  selected: NowPlaying.sleep-timer-mode == 0; clicked => { NowPlaying.set-sleep-timer(0); } }
+                            PillButton { label: "15m";  selected: NowPlaying.sleep-timer-mode == 1; clicked => { NowPlaying.set-sleep-timer(1); } }
+                            PillButton { label: "30m";  selected: NowPlaying.sleep-timer-mode == 2; clicked => { NowPlaying.set-sleep-timer(2); } }
+                            PillButton { label: "45m";  selected: NowPlaying.sleep-timer-mode == 3; clicked => { NowPlaying.set-sleep-timer(3); } }
+                            PillButton { label: "60m";  selected: NowPlaying.sleep-timer-mode == 4; clicked => { NowPlaying.set-sleep-timer(4); } }
+                            PillButton { label: "Fine"; selected: NowPlaying.sleep-timer-mode == 5; clicked => { NowPlaying.set-sleep-timer(5); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Offset globale testi (\{LyricsState.offset-ms} ms)";
+                        description: "Compensa la latenza Bluetooth senza alterare la cache dei testi.";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton { label: "-100 ms"; clicked => { LyricsState.adjust-offset(-100); } }
+                            PillButton { label: "Reset"; clicked => { LyricsState.adjust-offset(-LyricsState.offset-ms); } }
+                            PillButton { label: "+100 ms"; clicked => { LyricsState.adjust-offset(100); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Riduci nel tray alla chiusura";
+                        description: "Chiudere la finestra continua la riproduzione in background.";
+                        GlassSwitch {
+                            checked: SettingsState.close-to-tray;
+                            toggled(v) => { SettingsState.apply-close-to-tray(v); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Avvio automatico con Windows";
+                        description: "Registra Musik in HKCU\\…\\Run (solo utente corrente).";
+                        GlassSwitch {
+                            checked: SettingsState.auto-start;
+                            toggled(v) => { SettingsState.apply-auto-start(v); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Scorciatoie da tastiera";
+                        description: "Visualizza l'elenco completo dei tasti rapidi (Spazio, L, Q, H, F, E, Ctrl+F, ?).";
+                        PillButton {
+                            label: "Mostra scorciatoie (?)";
+                            icon: "keyboard";
+                            clicked => { AppUi.shortcuts-open = true; }
+                        }
+                    }
+                }
+            }
+
+            // Libreria & Archiviazione
+            GlassPanel {
+                VerticalLayout {
+                    padding: Theme.sp-4;
+                    spacing: Theme.sp-4;
+
+                    Text {
+                        text: "Libreria e archiviazione";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+
+                    SettingRow {
+                        label: "Backup locale libreria (JSON)";
+                        description: "Esporta o importa Mi piace, playlist locali e raccolte salvate.";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton { label: "Esporta JSON"; icon: "download"; clicked => { SettingsState.export-library(); } }
+                            PillButton { label: "Importa JSON"; icon: "upload"; clicked => { SettingsState.import-library(); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: "Cache immagini su disco: \{SettingsState.storage-img-text}";
+                        description: "Database SQLite: \{SettingsState.storage-db-text} (tetto 200 MB).";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton { label: "Svuota cache"; clicked => { SettingsState.clear-image-cache(); } }
+                            PillButton { label: "Ottimizza DB"; clicked => { SettingsState.vacuum-database(); } }
+                        }
+                    }
+                }
+            }
+
+            // Info & Diagnostica
+            GlassPanel {
+                VerticalLayout {
+                    padding: Theme.sp-4;
+                    spacing: Theme.sp-4;
+
+                    Text {
+                        text: "Informazioni e diagnostica";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+
+                    SettingRow {
+                        label: "Musik v\{SettingsState.app-version} (GPL-3.0)";
+                        description: "Ultimo livello di estrazione: \{SettingsState.last-extract-source}";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PrimaryButton { label: "Health check"; icon: "refresh"; clicked => { SettingsState.run-health-check(); } }
+                            PillButton { label: "Apri log"; icon: "folder"; clicked => { SettingsState.open-logs-folder(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

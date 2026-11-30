@@ -1,0 +1,104 @@
+[workspace]
+resolver = "2"
+members = [
+    # Shared cross-platform engine crates (reusable by desktop & future Android)
+    "crates/core",
+    "crates/yt",
+    "crates/lyrics",
+    "crates/store",
+    "crates/connect",
+
+    # Windows desktop application & platform backends
+    "desktop/player",
+    "desktop/win",
+    "desktop/app",
+
+    # Integration / smoke test harness
+    "tests/smoke",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-only"
+authors = ["Musik Contributors"]
+
+[workspace.dependencies]
+# Shared cross-platform crates
+glassmusic-core = { path = "crates/core" }
+glassmusic-yt = { path = "crates/yt" }
+glassmusic-store = { path = "crates/store" }
+glassmusic-lyrics = { path = "crates/lyrics" }
+glassmusic-connect = { path = "crates/connect" }
+
+# Desktop-only crates
+glassmusic-player = { path = "desktop/player" }
+glassmusic-win = { path = "desktop/win" }
+
+# Async & concurrency
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "process", "fs", "net", "io-util"] }
+crossbeam-channel = "0.5"
+futures-util = "0.3"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+qrcode = { version = "0.14", default-features = false }
+
+# Networking & YouTube
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "gzip", "brotli", "stream"] }
+rustypipe = { git = "https://codeberg.org/ThetaDev/rustypipe", rev = "597db1797a", default-features = false, features = ["rustls", "deobfuscator"] }
+
+# Serialization & data
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
+lru = "0.19"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+directories = "6.0"
+url = "2.5"
+rand = "0.10"
+
+# Media & Images
+libloading = "0.9"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "ico"] }
+
+# UI & Windows integration (software renderer default: ~65 MB RAM, ~34 ms cold start, <20 MB exe)
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06"] }
+slint-build = "1.19"
+i-slint-backend-winit = "1.19"
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+souvlaki = "0.9"
+tray-icon = "0.27"
+muda = "0.22"
+winresource = "0.1"
+
+# Logging & errors
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "local-time"] }
+tracing-appender = "0.2"
+thiserror = "2.0"
+anyhow = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

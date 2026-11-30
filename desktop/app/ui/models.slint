@@ -1,0 +1,50 @@
+// Shared UI view models (lightweight structs passed across the Rust <-> Slint bridge)
+
+export struct TrackRow {
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+    duration: string,
+    thumb-url: string,
+    cover: image,
+    is-playing: bool,
+    is-liked: bool,
+    is-video: bool,
+    album-id: string,
+    artist-id: string,
+}
+
+export struct CardItem {
+    id: string,
+    kind: string,       // "track" | "album" | "playlist" | "artist"
+    title: string,
+    subtitle: string,
+    thumb-url: string,
+    cover: image,
+}
+
+export struct ShelfSection {
+    title: string,
+    items: [CardItem],
+}
+
+export struct LyricRow {
+    text: string,
+    start-ms: int,
+}
+
+export struct PlaylistSummary {
+    id: int,
+    name: string,
+    count-text: string,
+}
+
+export struct SavedCollectionRow {
+    yt-id: string,
+    kind: string,
+    title: string,
+    subtitle: string,
+    thumb-url: string,
+    cover: image,
+}

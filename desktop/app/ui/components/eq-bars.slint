@@ -1,0 +1,38 @@
+import { Theme } from "../theme.slint";
+
+// Delicate 3-bar Apple Music animated playing indicator.
+// Timer ONLY ticks while `playing && Theme.animations-enabled` so paused/idle rows cost zero CPU.
+export component MiniEqBars inherits Rectangle {
+    in property <bool> playing: true;
+    in property <length> max-h: 13px;
+    in property <color> bar-color: Theme.accent;
+
+    property <int> phase: 0;
+    property <length> bar-w: 2.5px;
+    property <length> gap: 2px;
+
+    width: 3 * bar-w + 2 * gap;
+    height: max-h;
+    background: transparent;
+
+    Timer {
+        interval: 180ms;
+        running: root.playing && Theme.animations-enabled;
+        triggered => { root.phase += 1; }
+    }
+
+    for i in 3 : Rectangle {
+        property <float> wave: root.playing
+            ? 0.5 + 0.5 * sin(1deg * (root.phase * (58 + i * 21) + i * 83))
+            : 0.0;
+        x: i * (root.bar-w + root.gap);
+        width: root.bar-w;
+        height: root.playing
+            ? max(3px, root.max-h * (0.24 + 0.76 * self.wave))
+            : max(3px, root.max-h * (i == 1 ? 0.45 : 0.28));
+        y: root.height - self.height;
+        border-radius: root.bar-w / 2;
+        background: root.bar-color;
+        animate height { duration: Theme.animations-enabled ? 180ms : 0ms; easing: ease-in-out; }
+    }
+}

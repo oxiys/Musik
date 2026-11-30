@@ -1,0 +1,73 @@
+import { Theme } from "../theme.slint";
+
+// VolumeSlider (Section 8.3): supports click/drag + mouse wheel +/- 5%
+export component VolumeSlider inherits Rectangle {
+    in property <float> value: 0.8;
+    in property <bool> muted: false;
+    callback value-changed(float);
+    callback wheel-delta(float);
+
+    height: 20px;
+    min-width: 72px;
+    preferred-width: 96px;
+    background: transparent;
+
+    property <float> shown: muted ? 0.0 : clamp(value, 0.0, 1.0);
+    property <length> track-h: ta.has-hover ? 6px : 4px;
+    animate track-h { duration: Theme.fast; }
+
+    Rectangle {
+        y: (parent.height - root.track-h) / 2;
+        width: parent.width;
+        height: root.track-h;
+        border-radius: root.track-h / 2;
+        background: Theme.surface-3;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            height: parent.height;
+            width: parent.width * root.shown;
+            border-radius: parent.border-radius;
+            background: root.muted ? Theme.text-3 : Theme.accent;
+        }
+    }
+
+    Rectangle {
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: Theme.text-1;
+        x: clamp(root.width * root.shown - 5px, 0px, max(0px, root.width - 10px));
+        y: (root.height - 10px) / 2;
+        opacity: ta.has-hover ? 1.0 : 0.0;
+        animate opacity { duration: Theme.fast; }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+
+        pointer-event(ev) => {
+            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                root.value-changed(clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0));
+            }
+        }
+
+        moved => {
+            if (self.pressed) {
+                root.value-changed(clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0));
+            }
+        }
+
+        scroll-event(ev) => {
+            if (ev.delta-y > 0px) {
+                root.wheel-delta(0.05);
+                return accept;
+            } else if (ev.delta-y < 0px) {
+                root.wheel-delta(-0.05);
+                return accept;
+            }
+            reject
+        }
+    }
+}

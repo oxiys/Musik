@@ -1,0 +1,684 @@
+import { Theme } from "theme.slint";
+import { NowPlaying } from "state.slint";
+import { AppleIcon } from "components/icons.slint";
+import { SeekBar } from "components/seek-bar.slint";
+
+// ---------------------------------------------------------------------------------------------
+// Dynamic Island mini player
+// ---------------------------------------------------------------------------------------------
+// The window is a fixed, fully transparent canvas anchored at the top-center of the monitor.
+// The island itself is a liquid-glass pill drawn inside it that morphs between three stages:
+//   0 = compact  (cover + live equalizer)                         ~ 212 x 36
+//   1 = peek     (hover / track change: cover, title, transport)  ~ 372 x 72
+//   2 = expanded (click: seek bar, like, transport, window actions) ~ 412 x 200
+// Every morph is a pure Slint property animation (no window resize => no jank, no flicker).
+// Rust restricts the Win32 hit region to the island bounds through `island-target-changed`, so
+// the transparent margin never blocks clicks on the windows below.
+// ---------------------------------------------------------------------------------------------
+
+// Constant canvas size (logical px). Must match ISLAND_CANVAS_* in bridge.rs.
+export global IslandMetrics {
+    out property <length> canvas-w: 452px;
+    out property <length> canvas-h: 228px;
+    out property <length> top-inset: 8px;
+    // The island always animates, even with Windows "Animation effects" turned off: the morph
+    // IS the interaction (without it the island just jumps between sizes).
+    out property <bool> anim: true;
+}
+
+// Island-only glass button: always light-on-dark (the island is dark in both themes)
+component IslandButton inherits Rectangle {
+    in property <string> icon;
+    in property <length> icon-size: 16px;
+    in property <length> btn-size: 32px;
+    in property <bool> primary: false;
+    in property <bool> muted: false;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: btn-size;
+    height: btn-size;
+    border-radius: btn-size / 2;
+    background: primary ? (ta.pressed ? #ffffffc8 : ta.has-hover ? #ffffffeb : #ffffff)
+              : ta.pressed ? #ffffff28
+              : ta.has-hover ? #ffffff16
+              : #ffffff00;
+    animate background { duration: 110ms; easing: ease-out; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    // Press "squish": icon shrinks slightly, springs back on release
+    AppleIcon {
+        property <float> k: ta.pressed ? 0.85 : 1.0;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        size: root.icon-size * self.k;
+        icon-color: !root.enabled ? #ffffff40
+                  : root.primary ? #0b0b0e
+                  : root.active ? Theme.accent
+                  : root.muted ? (ta.has-hover ? #ffffffeb : #ffffff58)
+                  : #ffffff;
+        animate k { duration: IslandMetrics.anim ? 220ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate icon-color { duration: 120ms; }
+    }
+}
+
+// Live equalizer: 4 accent bars driven by a slow 6 Hz tick, smoothed by eased height animations.
+component Equalizer inherits Rectangle {
+    in property <bool> playing;
+    in property <length> bar-w: 3px;
+    in property <length> max-h: 16px;
+    property <int> phase: 0;
+
+    width: 4 * bar-w + 3 * 2.5px;
+    height: max-h;
+
+    Timer {
+        interval: 170ms;
+        running: root.playing && IslandMetrics.anim;
+        triggered => { root.phase += 1; }
+    }
+
+    for i in 4 : Rectangle {
+        property <float> wave: root.playing
+            ? 0.5 + 0.5 * sin(1deg * (root.phase * (53 + i * 17) + i * 71))
+            : 0.0;
+        x: i * (root.bar-w + 2.5px);
+        width: root.bar-w;
+        height: max(3px, root.max-h * (0.22 + 0.78 * self.wave));
+        y: (root.height - self.height) / 2;
+        border-radius: root.bar-w / 2;
+        background: Theme.accent;
+        animate height { duration: IslandMetrics.anim ? 170ms : 0ms; easing: ease-in-out; }
+        animate background { duration: 380ms; }
+    }
+}
+
+// Delicate 6-bar Apple iOS Dynamic Island expanded waveform (symmetrical bell profile)
+component IslandWaveform inherits Rectangle {
+    in property <bool> playing;
+    property <int> phase: 0;
+    property <length> bar-w: 2.2px;
+    property <length> gap: 2.2px;
+    property <length> max-h: 18px;
+
+    width: 6 * bar-w + 5 * gap;
+    height: max-h;
+
+    Timer {
+        interval: 160ms;
+        running: root.playing && IslandMetrics.anim;
+        triggered => { root.phase += 1; }
+    }
+
+    for i in 6 : Rectangle {
+        property <float> env: (i == 0 || i == 5) ? 0.36
+                            : (i == 1 || i == 4) ? 0.68
+                            : 1.0;
+        property <float> wave: root.playing
+            ? 0.45 + 0.55 * sin(1deg * (root.phase * (49 + i * 19) + i * 67))
+            : 0.0;
+        x: i * (root.bar-w + root.gap);
+        width: root.bar-w;
+        height: max(2.5px, root.max-h * self.env * (0.18 + 0.82 * self.wave));
+        y: (root.height - self.height) / 2;
+        border-radius: root.bar-w / 2;
+        background: root.playing ? #ffffffb8 : #ffffff4d;
+        animate height { duration: IslandMetrics.anim ? 160ms : 0ms; easing: ease-in-out; }
+        animate background { duration: 240ms; }
+    }
+}
+
+// Rounded cover thumbnail with placeholder glyph
+component IslandCover inherits Rectangle {
+    in property <length> size;
+    in property <length> radius;
+    width: size;
+    height: size;
+    border-radius: radius;
+    background: #ffffff14;
+    clip: true;
+
+    if NowPlaying.has-cover : Image {
+        width: 100%;
+        height: 100%;
+        source: NowPlaying.cover;
+        image-fit: cover;
+    }
+    if !NowPlaying.has-cover : AppleIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: "music";
+        size: root.size * 0.42;
+        icon-color: #ffffff80;
+    }
+    // Inner glass rim on artwork
+    Rectangle {
+        border-radius: root.radius;
+        border-width: 1px;
+        border-color: #ffffff1a;
+    }
+    @children
+}
+
+export component MiniPlayerWindow inherits Window {
+    title: "Musik Island";
+    icon: @image-url("../../../assets/musik-logo.png");
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font-sans;
+    width: IslandMetrics.canvas-w;
+    height: IslandMetrics.canvas-h;
+
+    // Kept for Rust API compatibility (sizes are fixed now; `cycle-size` toggles expansion)
+    in-out property <int> size-mode: 1;
+    in-out property <bool> pinned: true;
+    in-out property <bool> window-visible: false;
+    in-out property <bool> window-hovered: false;
+
+    callback drag-started();
+    callback drag-moved();
+    callback drag-ended();
+    callback toggle-pin();
+    callback cycle-size();
+    callback restore-main();
+    callback close-mini();
+    // Logical target size + corner radius of the island, so Rust can shape the hit region.
+    callback island-target-changed(length, length, length);
+
+    // ---- Stage machine ----
+    property <bool> hover-sticky: false;   // hover with a short grace period after leaving
+    property <bool> latched: false;        // user clicked to fully expand
+    property <bool> toast: false;          // brief auto-peek on track change
+    property <int> stage: !NowPlaying.has-track && !root.hover-sticky ? 0
+                        : root.latched ? 2
+                        : (root.hover-sticky || root.toast) ? 1
+                        : 0;
+
+    out property <length> target-w: stage == 2 ? 396px
+                              : stage == 1 ? 372px
+                              : NowPlaying.has-track ? 212px : 132px;
+    out property <length> target-h: stage == 2 ? 186px : stage == 1 ? 72px : 36px;
+    out property <length> target-r: stage == 2 ? 42px : stage == 1 ? 36px : 18px;
+
+    property <string> tid: NowPlaying.track-id;
+    property <bool> hovered-in: root.window-hovered;
+
+    changed hovered-in => {
+        if (root.hovered-in) {
+            leave-timer.running = false;
+            if (root.stage == 0) {
+                // Brief hover-intent delay when collapsed so a quick cursor swipe near the top
+                // never accidentally expands the island; stays instant once already open.
+                enter-timer.running = true;
+            } else {
+                root.hover-sticky = true;
+            }
+        } else {
+            enter-timer.running = false;
+            leave-timer.running = true;
+        }
+    }
+    changed tid => {
+        if (root.tid != "" && root.window-visible) {
+            root.toast = true;
+            toast-timer.running = false;
+            toast-timer.running = true;
+        }
+    }
+    changed stage => {
+        root.island-target-changed(root.target-w, root.target-h, root.target-r);
+    }
+    changed target-w => {
+        root.island-target-changed(root.target-w, root.target-h, root.target-r);
+    }
+    init => {
+        root.island-target-changed(root.target-w, root.target-h, root.target-r);
+    }
+
+    enter-timer := Timer {
+        interval: 80ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (root.hovered-in) {
+                root.hover-sticky = true;
+            }
+        }
+    }
+    leave-timer := Timer {
+        interval: root.latched ? 650ms : 340ms;
+        running: false;
+        triggered => {
+            if (island-seek.is-dragging) {
+                return;
+            }
+            self.running = false;
+            root.hover-sticky = false;
+            root.latched = false;
+        }
+    }
+    toast-timer := Timer {
+        interval: 2600ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.toast = false;
+        }
+    }
+
+    public function focus-keys() {
+        keys.focus();
+    }
+
+    public function reset-state() {
+        enter-timer.running = false;
+        leave-timer.running = false;
+        toast-timer.running = false;
+        root.hover-sticky = false;
+        root.latched = false;
+        root.toast = false;
+    }
+
+    // Spring used for every morph: slight overshoot, settles quickly (iOS-like)
+    property <duration> morph: IslandMetrics.anim ? 460ms : 0ms;
+
+    keys := FocusScope {
+        key-pressed(ev) => {
+            if (ev.text == " ") { NowPlaying.play-pause(); return accept; }
+            if (ev.modifiers.control && ev.text == Key.LeftArrow) { NowPlaying.seek-relative-s(-10); return accept; }
+            if (ev.modifiers.control && ev.text == Key.RightArrow) { NowPlaying.seek-relative-s(10); return accept; }
+            if (ev.text == Key.LeftArrow) { NowPlaying.previous(); return accept; }
+            if (ev.text == Key.RightArrow) { NowPlaying.next(); return accept; }
+            if (ev.text == Key.UpArrow) { NowPlaying.adjust-volume(0.05); return accept; }
+            if (ev.text == Key.DownArrow) { NowPlaying.adjust-volume(-0.05); return accept; }
+            if (ev.text == "m" || ev.text == "M") { NowPlaying.toggle-mute(); return accept; }
+            if (ev.text == "l" || ev.text == "L") { NowPlaying.toggle-like-current(); return accept; }
+            if (ev.text == Key.Return) { root.latched = !root.latched; return accept; }
+            if (ev.text == Key.Escape) {
+                if (root.latched) { root.latched = false; return accept; }
+                root.close-mini();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // ---- The island ----
+    island := Rectangle {
+        width: root.target-w;
+        height: root.target-h;
+        x: (root.width - self.width) / 2;
+        y: IslandMetrics.top-inset;
+        border-radius: root.target-r;
+        clip: true;
+        // Liquid glass: pure OLED black (iOS Dynamic Island style) with subtle top sheen.
+        background: root.stage == 2
+            ? @linear-gradient(180deg, #0b0b0e 0%, #000000 35%, #000000 100%)
+            : @linear-gradient(180deg, #16161c 0%, #050507 55%, #000000 100%);
+
+        // Single spring per axis (gentle overshoot, settles fast). Radius has no overshoot.
+        animate width { duration: root.morph; easing: cubic-bezier(0.34, 1.18, 0.4, 1); }
+        animate height { duration: root.morph; easing: cubic-bezier(0.34, 1.14, 0.4, 1); }
+        animate border-radius { duration: root.morph; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+
+        // Subtle cover-accent glow (very restrained in expanded iOS OLED black mode)
+        property <color> tint: root.stage == 2 ? Theme.accent.transparentize(0.90)
+                             : root.stage == 1 ? Theme.accent.transparentize(0.76)
+                             : Theme.accent.transparentize(1.0);
+        animate tint { duration: 380ms; easing: ease-out; }
+        Rectangle {
+            background: @linear-gradient(155deg, island.tint 0%, #00000000 70%);
+        }
+
+        // Background interaction surface (behind all controls)
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                keys.focus();
+                if (NowPlaying.has-track || root.stage > 0) {
+                    root.latched = !root.latched;
+                    root.hover-sticky = true;
+                }
+            }
+            scroll-event(ev) => {
+                if (ev.delta-y > 0) { NowPlaying.adjust-volume(0.05); return accept; }
+                if (ev.delta-y < 0) { NowPlaying.adjust-volume(-0.05); return accept; }
+                reject
+            }
+        }
+
+        // ===== Stage 0: compact =====
+        Rectangle {
+            // Laid out at this stage's FINAL size (not the animated one): no per-frame relayout
+            // or text re-elide while the island morphs; the island clip reveals it.
+            width: NowPlaying.has-track ? 212px : 132px;
+            height: 36px;
+            x: (island.width - self.width) / 2;
+            y: 0px;
+            opacity: root.stage == 0 ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            // Out: near-instant. In: only once the spring has mostly settled, so the morph
+            // frames never pay for an opacity layer.
+            animate opacity {
+                duration: IslandMetrics.anim ? (root.stage == 0 ? 180ms : 60ms) : 0ms;
+                delay: IslandMetrics.anim && root.stage == 0 ? 230ms : 0ms;
+                easing: ease-out;
+            }
+
+            if NowPlaying.has-track : IslandCover {
+                x: 6px;
+                y: (parent.height - self.height) / 2;
+                size: 24px;
+                radius: 12px;
+            }
+            if NowPlaying.has-track : Equalizer {
+                x: parent.width - self.width - 14px;
+                y: (parent.height - self.height) / 2;
+                playing: NowPlaying.is-playing;
+                max-h: 14px;
+            }
+            if !NowPlaying.has-track : AppleIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "music";
+                size: 14px;
+                icon-color: #ffffff8c;
+            }
+            // Elapsed time centered cleanly between cover and equalizer (no bottom bar)
+            if NowPlaying.has-track : Text {
+                x: 40px;
+                y: 0px;
+                width: parent.width - 80px;
+                height: parent.height;
+                text: NowPlaying.pos-text;
+                font-size: 12px;
+                font-weight: 600;
+                letter-spacing: 0.3px;
+                color: #ffffffd6;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // ===== Stage 1: peek =====
+        Rectangle {
+            // Laid out at this stage's FINAL size (not the animated one): no per-frame relayout
+            // or text re-elide while the island morphs; the island clip reveals it.
+            width: 372px;
+            height: 72px;
+            x: (island.width - self.width) / 2;
+            y: 0px;
+            opacity: root.stage == 1 ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            // Out: near-instant. In: only once the spring has mostly settled, so the morph
+            // frames never pay for an opacity layer.
+            animate opacity {
+                duration: IslandMetrics.anim ? (root.stage == 1 ? 180ms : 60ms) : 0ms;
+                delay: IslandMetrics.anim && root.stage == 1 ? 230ms : 0ms;
+                easing: ease-out;
+            }
+
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 14px;
+                spacing: 12px;
+
+                IslandCover {
+                    y: (parent.height - self.height) / 2;
+                    size: 50px;
+                    radius: 25px;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: NowPlaying.title;
+                        font-size: 14px;
+                        font-weight: 650;
+                        color: #ffffff;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: NowPlaying.is-loading ? "Caricamento…"
+                            : NowPlaying.is-buffering ? "Buffering…"
+                            : NowPlaying.current-lyric != "" ? NowPlaying.current-lyric
+                            : NowPlaying.artist;
+                        font-size: 12px;
+                        color: NowPlaying.current-lyric != "" && !NowPlaying.is-loading ? Theme.accent.brighter(0.25) : #ffffff99;
+                        overflow: elide;
+                    }
+                }
+
+                IslandButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: NowPlaying.play-when-ready ? "pause" : "play";
+                    icon-size: 15px;
+                    btn-size: 38px;
+                    primary: true;
+                    clicked => { keys.focus(); NowPlaying.play-pause(); }
+                }
+                IslandButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: "next";
+                    icon-size: 16px;
+                    btn-size: 34px;
+                    clicked => { keys.focus(); NowPlaying.next(); }
+                }
+            }
+        }
+
+        // ===== Stage 2: expanded (Apple iOS Dynamic Island layout) =====
+        Rectangle {
+            // Laid out at this stage's FINAL size (not the animated one): no per-frame relayout
+            // or text re-elide while the island morphs; the island clip reveals it.
+            width: 396px;
+            height: 186px;
+            x: (island.width - self.width) / 2;
+            y: 0px;
+            opacity: root.stage == 2 ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            // Out: near-instant. In: only once the spring has mostly settled, so the morph
+            // frames never pay for an opacity layer.
+            animate opacity {
+                duration: IslandMetrics.anim ? (root.stage == 2 ? 180ms : 60ms) : 0ms;
+                delay: IslandMetrics.anim && root.stage == 2 ? 230ms : 0ms;
+                easing: ease-out;
+            }
+
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 18px;
+                padding-bottom: 14px;
+                spacing: 14px;
+
+                // Row 1: Artwork + Title/Artist + delicate iOS 6-bar waveform
+                HorizontalLayout {
+                    height: 56px;
+                    spacing: 14px;
+
+                    IslandCover {
+                        size: 56px;
+                        radius: 14px;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            double-clicked => { root.restore-main(); }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: NowPlaying.title;
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: #ffffff;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: NowPlaying.is-loading ? "Caricamento…"
+                                : NowPlaying.is-buffering ? "Buffering…"
+                                : NowPlaying.artist;
+                            font-size: 14px;
+                            font-weight: 450;
+                            color: #ffffff8c;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+
+                        IslandWaveform {
+                            playing: NowPlaying.is-playing;
+                        }
+                        if NowPlaying.sleep-timer-active : Text {
+                            text: "☾ \{NowPlaying.sleep-timer-text}";
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: Theme.accent.brighter(0.25);
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+
+                // Row 2: Inline iOS scrubber (elapsed 0:20 | pill bar | remaining -2:39)
+                HorizontalLayout {
+                    height: 22px;
+                    spacing: 10px;
+
+                    Text {
+                        width: 34px;
+                        text: NowPlaying.pos-text;
+                        font-size: 11.5px;
+                        font-weight: 500;
+                        color: #ffffff80;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    island-seek := SeekBar {
+                        horizontal-stretch: 1;
+                        y: (parent.height - self.height) / 2;
+                        on-dark: true;
+                        island-style: true;
+                        pos-ms: NowPlaying.pos-ms;
+                        dur-ms: NowPlaying.dur-ms;
+                        interpolate: root.window-visible && NowPlaying.is-playing;
+                        seek-committed(ms) => { keys.focus(); NowPlaying.seek-ms(ms); }
+                    }
+                    Text {
+                        width: 38px;
+                        text: NowPlaying.rem-text;
+                        font-size: 11.5px;
+                        font-weight: 500;
+                        color: #ffffff80;
+                        horizontal-alignment: left;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Row 3: Bold bare-white centered iOS transport icons (no AirDrop/AirPlay icon)
+                HorizontalLayout {
+                    height: 48px;
+                    spacing: 0px;
+
+                    // Left flank (64px) balancing right flank so Prev / Pause / Next sit dead-center
+                    HorizontalLayout {
+                        width: 64px;
+                        alignment: start;
+                        IslandButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: NowPlaying.liked ? "heart-filled" : "heart";
+                            icon-size: 16px;
+                            btn-size: 32px;
+                            muted: true;
+                            active: NowPlaying.liked;
+                            enabled: NowPlaying.has-track;
+                            clicked => { keys.focus(); NowPlaying.toggle-like-current(); }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    HorizontalLayout {
+                        spacing: 22px;
+                        alignment: center;
+
+                        IslandButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: "prev";
+                            icon-size: 26px;
+                            btn-size: 46px;
+                            clicked => { keys.focus(); NowPlaying.previous(); }
+                        }
+                        IslandButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: NowPlaying.play-when-ready ? "pause" : "play";
+                            icon-size: 30px;
+                            btn-size: 48px;
+                            clicked => { keys.focus(); NowPlaying.play-pause(); }
+                        }
+                        IslandButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: "next";
+                            icon-size: 26px;
+                            btn-size: 46px;
+                            clicked => { keys.focus(); NowPlaying.next(); }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    // Subtle window actions on right (same 64px width for exact transport symmetry)
+                    HorizontalLayout {
+                        width: 64px;
+                        spacing: 4px;
+                        alignment: end;
+                        IslandButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: "restore";
+                            icon-size: 13px;
+                            btn-size: 28px;
+                            muted: true;
+                            clicked => { root.restore-main(); }
+                        }
+                        IslandButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: "close";
+                            icon-size: 12px;
+                            btn-size: 28px;
+                            muted: true;
+                            clicked => { root.close-mini(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Liquid glass rim: hairline border + top specular highlight
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: root.stage > 0 ? #ffffff24 : #ffffff14;
+            animate border-color { duration: 185ms; }
+        }
+        Rectangle {
+            x: parent.border-radius * 0.8;
+            y: 1px;
+            width: max(0px, parent.width - parent.border-radius * 1.6);
+            height: 1px;
+            background: @linear-gradient(90deg, #ffffff00 0%, #ffffff40 50%, #ffffff00 100%);
+        }
+    }
+}

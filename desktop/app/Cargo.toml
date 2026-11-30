@@ -1,0 +1,34 @@
+[package]
+name = "glassmusic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+gpu = ["slint/renderer-femtovg"]
+
+[dependencies]
+glassmusic-core.workspace = true
+glassmusic-yt.workspace = true
+glassmusic-player.workspace = true
+glassmusic-store.workspace = true
+glassmusic-lyrics.workspace = true
+glassmusic-win.workspace = true
+glassmusic-connect.workspace = true
+slint.workspace = true
+i-slint-backend-winit.workspace = true
+raw-window-handle.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+winresource.workspace = true

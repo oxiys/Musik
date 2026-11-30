@@ -1,0 +1,89 @@
+import { Theme } from "../theme.slint";
+import { CardItem } from "../models.slint";
+import { IconButton } from "glass-panel.slint";
+import { MediaCard } from "card.slint";
+
+// Apple Music horizontal MediaShelf with crisp chevron controls & smooth animated scroll
+export component MediaShelf inherits VerticalLayout {
+    in property <string> title;
+    in property <[CardItem]> items;
+    in property <int> skip-index: -1;
+    callback card-clicked(string, string);
+
+    spacing: Theme.sp-2;
+
+    property <int> visible-count: (skip-index >= 0 && skip-index < items.length)
+        ? max(0, items.length - 1)
+        : items.length;
+    property <length> step-px: 564px;
+    property <length> total-w: max(0px, visible-count * 188px - 12px);
+
+    HorizontalLayout {
+        alignment: space-between;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            font-family: Theme.font-sans;
+            font-size: Theme.subtitle;
+            font-weight: 800;
+            letter-spacing: -0.3px;
+            color: Theme.text-1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            width: 60px;
+            spacing: Theme.sp-1;
+            opacity: root.total-w > flick.width + 4px ? 1.0 : 0.0;
+            animate opacity { duration: Theme.fast; }
+
+            IconButton {
+                icon: "back";
+                icon-size: 14px;
+                btn-size: 28px;
+                enabled: flick.content-x < -2px;
+                clicked => {
+                    flick.content-x = min(0px, flick.content-x + root.step-px);
+                }
+            }
+            IconButton {
+                icon: "forward";
+                icon-size: 14px;
+                btn-size: 28px;
+                enabled: -flick.content-x < max(0px, root.total-w - flick.width) - 2px;
+                clicked => {
+                    flick.content-x = max(-max(0px, root.total-w - flick.width), flick.content-x - root.step-px);
+                }
+            }
+        }
+    }
+
+    flick := Flickable {
+        height: 242px;
+        content-width: root.total-w;
+        interactive: true;
+
+        animate content-x { duration: Theme.normal; easing: ease-out; }
+
+        HorizontalLayout {
+            spacing: 0px;
+            alignment: start;
+
+            for card[idx] in root.items : Rectangle {
+                visible: idx != root.skip-index;
+                width: idx != root.skip-index ? 188px : 0px;
+                height: 238px;
+                background: transparent;
+
+                if idx != root.skip-index : MediaCard {
+                    x: 0px;
+                    y: 0px;
+                    item: card;
+                    clicked => { root.card-clicked(card.kind, card.id); }
+                }
+            }
+        }
+    }
+}

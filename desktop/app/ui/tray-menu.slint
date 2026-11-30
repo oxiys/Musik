@@ -1,0 +1,190 @@
+import { Theme } from "theme.slint";
+import { NowPlaying } from "state.slint";
+import { AppleIcon } from "components/icons.slint";
+
+component TrayMenuRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> status: "";
+    in property <bool> status-accent: false;
+    in property <bool> danger: false;
+    callback clicked();
+
+    height: 34px;
+    border-radius: Theme.radius-s;
+    background: danger
+        ? (ta.pressed ? #ff453a38 : ta.has-hover ? #ff453a20 : transparent)
+        : (ta.pressed ? Theme.accent.transparentize(0.76)
+         : ta.has-hover ? Theme.accent.transparentize(0.86)
+         : transparent);
+    animate background { duration: Theme.fast; easing: ease-out; }
+
+    ta := TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        AppleIcon {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 14px;
+            icon-color: root.danger ? Theme.danger
+                      : ta.has-hover ? Theme.accent
+                      : Theme.text-2;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            font-family: Theme.font-sans;
+            font-size: 13px;
+            font-weight: root.danger ? 600 : 500;
+            color: root.danger ? Theme.danger : Theme.text-1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.status != "" : Text {
+            text: root.status;
+            font-family: Theme.font-sans;
+            font-size: 11px;
+            font-weight: root.status-accent ? 700 : 500;
+            color: root.status-accent ? Theme.accent : Theme.text-3;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Compact Apple macOS Sequoia / Windows 11 tray popup menu.
+// Clean action list starting from "Apri Musik" through deterministic "Esci da Musik".
+export component TrayMenuWindow inherits Window {
+    title: "Musik Tray";
+    icon: @image-url("../../../assets/musik-logo.png");
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font-sans;
+    width: 252px;
+    height: 226px;
+
+    in-out property <bool> mini-visible: false;
+
+    callback open-app();
+    callback toggle-island();
+    callback cycle-sleep-timer();
+    callback dismiss();
+    callback quit-app();
+
+    public function focus-keys() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if (ev.text == Key.Escape) {
+                root.dismiss();
+                return accept;
+            }
+            if (ev.text == " ") {
+                NowPlaying.play-pause();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // Soft feathered drop shadow behind the clipped card
+    Rectangle {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: parent.height - 20px;
+        border-radius: 14px;
+        background: Theme.dark ? #16161bf7 : #fbfbfdf8;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: Theme.dark ? #00000088 : #00000028;
+    }
+
+    // Main frosted popover card
+    card := Rectangle {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: parent.height - 20px;
+        border-radius: 14px;
+        background: Theme.dark ? #16161bf7 : #fbfbfdf8;
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff20 : #0000001a;
+        clip: true;
+
+        // Subtle seamless top-left accent wash across the full card
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            background: @linear-gradient(155deg, Theme.accent.transparentize(Theme.dark ? 0.91 : 0.94) 0%, #00000000 68%);
+        }
+
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            padding: 8px;
+            spacing: 6px;
+
+            VerticalLayout {
+                spacing: 2px;
+
+                TrayMenuRow {
+                    icon: "restore";
+                    label: "Apri Musik";
+                    clicked => { root.open-app(); }
+                }
+                TrayMenuRow {
+                    icon: "mini";
+                    label: "Dynamic Island";
+                    status: root.mini-visible ? "Attiva" : "Spenta";
+                    status-accent: root.mini-visible;
+                    clicked => { root.toggle-island(); }
+                }
+                TrayMenuRow {
+                    icon: "timer";
+                    label: "Sleep Timer";
+                    status: NowPlaying.sleep-timer-active ? NowPlaying.sleep-timer-text : "Off";
+                    status-accent: NowPlaying.sleep-timer-active;
+                    clicked => { root.cycle-sleep-timer(); }
+                }
+                TrayMenuRow {
+                    icon: (NowPlaying.muted || NowPlaying.volume <= 0.01) ? "volume-mute" : "volume";
+                    label: (NowPlaying.muted || NowPlaying.volume <= 0.01) ? "Riattiva audio" : "Disattiva audio";
+                    status: (NowPlaying.muted || NowPlaying.volume <= 0.01)
+                        ? "Muto"
+                        : "\{round(NowPlaying.volume * 100)}%";
+                    status-accent: NowPlaying.muted;
+                    clicked => { NowPlaying.toggle-mute(); }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.separator; }
+
+            TrayMenuRow {
+                icon: "close";
+                label: "Esci da Musik";
+                danger: true;
+                clicked => { root.quit-app(); }
+            }
+        }
+    }
+}

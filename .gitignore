@@ -1,0 +1,28 @@
+# Rust / Cargo build outputs
+/target/
+/dist/
+**/*.rs.bk
+
+# Vendor binaries (downloaded via scripts/fetch-mpv.ps1)
+/vendor/mpv/*
+!/vendor/mpv/.gitkeep
+
+# Runtime databases, logs, archives & debug symbols
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.pdb
+*.7z
+*.zip
+*.tmp
+*.bak
+
+# OS & Editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

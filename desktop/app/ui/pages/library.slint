@@ -1,0 +1,222 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { TrackRow } from "../models.slint";
+import { AppUi } from "../state.slint";
+import { GlassPanel, PillButton, PrimaryButton } from "../components/glass-panel.slint";
+import { GlassSearchInput } from "../components/controls.slint";
+import { ListRow } from "../components/list-row.slint";
+import { MediaCard } from "../components/card.slint";
+import { EmptyState } from "../components/states.slint";
+
+export component TrackListPage inherits Rectangle {
+    in property <string> heading;
+    in property <string> meta-text: "";
+    in property <string> empty-title;
+    in property <string> empty-subtitle;
+    in property <string> empty-icon: "heart";
+    in property <[TrackRow]> tracks;
+    in property <bool> show-saved-collections: false;
+    callback play-index(int);
+
+    property <string> sort-label: AppUi.library-sort == 1 ? "Ordine: Titolo"
+                                : AppUi.library-sort == 2 ? "Ordine: Artista"
+                                : AppUi.library-sort == 3 ? "Ordine: Durata"
+                                : "Ordine: Recenti";
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: Theme.sp-6;
+        spacing: Theme.sp-4;
+
+        HorizontalLayout {
+            alignment: space-between;
+            VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: heading;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.title;
+                    font-weight: 800;
+                    letter-spacing: -0.5px;
+                    color: Theme.text-1;
+                }
+                if meta-text != "" : Text {
+                    text: meta-text;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    color: Theme.text-3;
+                }
+            }
+            if tracks.length > 0 : PrimaryButton {
+                y: (parent.height - self.height) / 2;
+                label: "Riproduci tutto";
+                icon: "play";
+                clicked => { root.play-index(0); }
+            }
+        }
+
+        // Apple inline filter & sort toolbar
+        if tracks.length > 0 || AppUi.library-filter != "" : HorizontalLayout {
+            spacing: Theme.sp-2;
+            alignment: space-between;
+
+            GlassSearchInput {
+                height: 32px;
+                min-width: 200px;
+                preferred-width: 300px;
+                max-width: 340px;
+                placeholder: "Filtra per titolo, artista o album…";
+                shortcut-hint: "";
+                text: AppUi.library-filter;
+                edited(val) => { AppUi.apply-library-filter(val, AppUi.library-sort); }
+                submitted(val) => { AppUi.apply-library-filter(val, AppUi.library-sort); }
+                cleared => { AppUi.apply-library-filter("", AppUi.library-sort); }
+            }
+
+            PillButton {
+                label: root.sort-label;
+                icon: "sort";
+                selected: AppUi.library-sort != 0;
+                clicked => {
+                    AppUi.apply-library-filter(AppUi.library-filter, mod(AppUi.library-sort + 1, 4));
+                }
+            }
+        }
+
+        if show-saved-collections && AppUi.saved-collections.length > 0 && AppUi.library-filter == "" : VerticalLayout {
+            spacing: Theme.sp-2;
+            Text {
+                text: "Album e playlist salvati";
+                font-family: Theme.font-sans;
+                font-size: Theme.subtitle;
+                font-weight: 700;
+                color: Theme.text-1;
+            }
+            Flickable {
+                height: 248px;
+                content-width: AppUi.saved-collections.length * 194px;
+                HorizontalLayout {
+                    spacing: Theme.sp-4;
+                    for col in AppUi.saved-collections : MediaCard {
+                        item: {
+                            id: col.yt-id,
+                            kind: col.kind,
+                            title: col.title,
+                            subtitle: col.subtitle,
+                            thumb-url: col.thumb-url,
+                            cover: col.cover,
+                        };
+                        clicked => { AppUi.open-card(col.kind, col.yt-id); }
+                    }
+                }
+            }
+        }
+
+        if tracks.length == 0 : EmptyState {
+            icon: AppUi.library-filter != "" ? "search" : empty-icon;
+            title: AppUi.library-filter != "" ? "Nessun brano trovato" : empty-title;
+            subtitle: AppUi.library-filter != "" ? "Prova a modificare o svuotare il filtro di ricerca." : empty-subtitle;
+        }
+
+        if tracks.length > 0 : ListView {
+            vertical-stretch: 1;
+            for tr[idx] in tracks : ListRow {
+                track: tr;
+                index-number: idx;
+                play-clicked => { root.play-index(idx); }
+                like-clicked => { AppUi.toggle-like-track(tr.id); }
+                menu-clicked(mx, my) => {
+                    AppUi.ctx-x = mx;
+                    AppUi.ctx-y = my;
+                    AppUi.ctx-track-id = tr.id;
+                    AppUi.ctx-track-title = tr.title;
+                    AppUi.ctx-album-id = tr.album-id;
+                    AppUi.ctx-artist-id = tr.artist-id;
+                    AppUi.ctx-open = true;
+                }
+            }
+        }
+    }
+}
+
+export component CreatePlaylistDialog inherits Rectangle {
+    visible: AppUi.create-playlist-dialog-open;
+    width: 100%;
+    height: 100%;
+    background: #00000080;
+
+    property <string> draft-name: "";
+
+    TouchArea {
+        clicked => { AppUi.create-playlist-dialog-open = false; }
+    }
+
+    GlassPanel {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 400px;
+        height: dialog-col.preferred-height;
+        elevated: true;
+        background: Theme.surface-overlay;
+        border-width: 1px;
+        border-color: Theme.stroke-strong;
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+        }
+
+        dialog-col := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            padding: Theme.sp-6;
+            spacing: Theme.sp-4;
+
+            Text {
+                text: "Nuova playlist locale";
+                font-family: Theme.font-sans;
+                font-size: Theme.subtitle;
+                font-weight: 700;
+                color: Theme.text-1;
+            }
+
+            GlassSearchInput {
+                placeholder: "Nome della playlist…";
+                shortcut-hint: "";
+                text <=> root.draft-name;
+                submitted(val) => {
+                    if (val != "") {
+                        AppUi.create-local-playlist(val);
+                        root.draft-name = "";
+                        AppUi.create-playlist-dialog-open = false;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.sp-2;
+                PillButton {
+                    label: "Annulla";
+                    clicked => {
+                        root.draft-name = "";
+                        AppUi.create-playlist-dialog-open = false;
+                    }
+                }
+                PrimaryButton {
+                    label: "Crea";
+                    enabled: root.draft-name != "";
+                    clicked => {
+                        AppUi.create-local-playlist(root.draft-name);
+                        root.draft-name = "";
+                        AppUi.create-playlist-dialog-open = false;
+                    }
+                }
+            }
+        }
+    }
+}

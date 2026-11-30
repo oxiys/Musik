@@ -1,0 +1,21 @@
+[package]
+name = "glassmusic-smoke"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+smoke = []
+
+[dependencies]
+glassmusic-core.workspace = true
+glassmusic-yt.workspace = true
+glassmusic-player.workspace = true
+glassmusic-lyrics.workspace = true
+rustypipe.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

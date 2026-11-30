@@ -1,0 +1,35 @@
+import { Theme } from "../theme.slint";
+import { NowPlaying } from "../state.slint";
+
+// Optimized single-layer pre-composited cover-tinted glass backdrop (Section 7.1)
+// Rust pre-composites the 48x48 blurred cover + editorial vignette + readability veil into
+// ONE texture (opaque when DWM transparency is off, translucent when Mica/Acrylic is active),
+// eliminating 3x full-screen alpha overdraw on every frame.
+export component CoverBackdrop inherits Rectangle {
+    in property <bool> is-mini: false;
+    // Never use alpha=0 when DWM transparency is active so Windows never treats pixels as click-through
+    background: Theme.dwm-active ? (Theme.dark ? #0f101424 : #f2f3f624) : Theme.surface-solid;
+    clip: true;
+
+    // Crossfade slot A — becomes invisible once faded out so only ONE image ever paints at rest
+    Image {
+        visible: NowPlaying.backdrop-has-image && self.opacity > 0.005;
+        source: NowPlaying.backdrop-a;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        opacity: NowPlaying.backdrop-use-b ? 0.0 : 1.0;
+        animate opacity { duration: Theme.slow; easing: ease-in-out; }
+    }
+
+    // Crossfade slot B
+    Image {
+        visible: NowPlaying.backdrop-has-image && self.opacity > 0.005;
+        source: NowPlaying.backdrop-b;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        opacity: NowPlaying.backdrop-use-b ? 1.0 : 0.0;
+        animate opacity { duration: Theme.slow; easing: ease-in-out; }
+    }
+}

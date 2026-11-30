@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#08080c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <title>Musik Remote</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="ambient-bg" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Connection Pill Bar -->
+    <header class="top-bar">
+      <div class="device-pill" id="device-pill">
+        <span class="status-dot" id="status-dot"></span>
+        <span class="device-name" id="device-name">Musik Connect</span>
+      </div>
+      <div class="top-actions">
+        <button class="chip-btn" id="btn-audio-sheet" title="Audio EQ & Sleep Timer">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M4 6.5h3.5M11.5 6.5H20M9.5 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM4 12h9.5M17.5 12H20M15.5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM4 17.5h5.5M13.5 17.5H20M11.5 15.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          <span id="audio-pill-label">Audio</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="views">
+      <!-- TAB 1: NOW PLAYING -->
+      <section class="view active" id="view-player">
+        <div class="player-wrap">
+          <div class="cover-stage">
+            <div class="cover-card" id="cover-card">
+              <img id="cover-img" alt="" class="hidden" />
+              <div class="cover-placeholder" id="cover-placeholder">
+                <img src="/icon-192.png" alt="Musik" />
+              </div>
+            </div>
+          </div>
+
+          <div class="track-header">
+            <div class="track-meta">
+              <h1 class="track-title" id="np-title">Nessun brano</h1>
+              <p class="track-artist" id="np-artist">Scegli qualcosa da ascoltare</p>
+            </div>
+            <button class="icon-btn heart-btn" id="btn-like" aria-label="Mi piace">
+              <svg viewBox="0 0 24 24" class="ic" id="icon-like"></svg>
+            </button>
+          </div>
+
+          <!-- Seek Bar -->
+          <div class="seek-section">
+            <div class="seek-track" id="seek-track" role="slider" aria-label="Progresso">
+              <div class="seek-fill" id="seek-fill"></div>
+              <div class="seek-thumb" id="seek-thumb"></div>
+            </div>
+            <div class="seek-times">
+              <span id="time-pos">0:00</span>
+              <span class="codec-pill" id="codec-badge"></span>
+              <span id="time-rem">-0:00</span>
+            </div>
+          </div>
+
+          <!-- Apple Transport Controls -->
+          <div class="transport">
+            <button class="icon-btn toggle-btn" id="btn-shuffle" aria-label="Casuale">
+              <svg viewBox="0 0 24 24" class="ic"><path d="M3 7h4.2c2 0 3.4 1.3 4.8 3.5S14.8 17 16.8 17H20.5M18 14.5 21 17l-3 2.5M3 17h4.2c2 0 3.4-1.3 4.8-3.5S14.8 7 16.8 7H20.5M18 4.5 21 7l-3 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="icon-btn transport-skip" id="btn-prev" aria-label="Precedente">
+              <svg viewBox="0 0 24 24" class="ic"><path d="M11.8 6.4c0-.9-1-1.4-1.8-.9L2.6 11.1c-.6.4-.6 1.4 0 1.8l7.4 5.6c.8.5 1.8 0 1.8-.9V6.4Zm9.4 0c0-.9-1-1.4-1.8-.9L12 11.1c-.6.4-.6 1.4 0 1.8l7.4 5.6c.8.5 1.8 0 1.8-.9V6.4Z" fill="currentColor"/></svg>
+            </button>
+            <button class="play-btn" id="btn-play" aria-label="Riproduci o Pausa">
+              <svg viewBox="0 0 24 24" class="ic" id="icon-play"></svg>
+            </button>
+            <button class="icon-btn transport-skip" id="btn-next" aria-label="Successivo">
+              <svg viewBox="0 0 24 24" class="ic"><path d="M2.8 6.4c0-.9 1-1.4 1.8-.9L12 11.1c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Zm9.4 0c0-.9 1-1.4 1.8-.9l7.4 5.6c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Z" fill="currentColor"/></svg>
+            </button>
+            <button class="icon-btn toggle-btn" id="btn-repeat" aria-label="Ripeti">
+              <svg viewBox="0 0 24 24" class="ic" id="icon-repeat"></svg>
+            </button>
+          </div>
+
+          <!-- Volume Row -->
+          <div class="volume-row">
+            <button class="icon-btn small" id="btn-mute" aria-label="Muto">
+              <svg viewBox="0 0 24 24" class="ic" id="icon-vol"></svg>
+            </button>
+            <div class="vol-track" id="vol-track" role="slider" aria-label="Volume">
+              <div class="vol-fill" id="vol-fill"></div>
+            </div>
+            <span class="vol-pct" id="vol-pct">80%</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SEARCH -->
+      <section class="view" id="view-search">
+        <div class="page-head">
+          <h2>Cerca su YouTube Music</h2>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" class="ic search-ic"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm5 11.5 5 5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
+            <input id="search-input" type="search" placeholder="Brani, album, artisti, playlist…" autocomplete="off" enterkeyhint="search" />
+            <button id="search-clear" class="clear-btn hidden" aria-label="Pulisci">✕</button>
+          </div>
+          <div class="filter-pills" id="search-filters">
+            <button class="pill active" data-filter="all">Tutto</button>
+            <button class="pill" data-filter="songs">Brani</button>
+            <button class="pill" data-filter="albums">Album</button>
+            <button class="pill" data-filter="playlists">Playlist</button>
+          </div>
+        </div>
+        <div class="scroll-body" id="search-results">
+          <div class="empty-hint">Cerca un brano o un album per riprodurlo subito sul PC.</div>
+        </div>
+      </section>
+
+      <!-- TAB 3: QUEUE & LYRICS -->
+      <section class="view" id="view-queue">
+        <div class="page-head">
+          <div class="seg-control" id="queue-seg">
+            <button class="seg-btn active" data-sub="queue">Coda <span id="queue-count"></span></button>
+            <button class="seg-btn" data-sub="lyrics">Testi</button>
+          </div>
+        </div>
+        <div class="scroll-body" id="sub-queue">
+          <div class="list-toolbar">
+            <span class="section-label">PROSSIMI BRANI</span>
+            <button class="text-btn danger" id="btn-clear-queue">Svuota</button>
+          </div>
+          <div id="queue-list"></div>
+        </div>
+        <div class="scroll-body hidden" id="sub-lyrics">
+          <div class="lyrics-meta" id="lyrics-meta"></div>
+          <div id="lyrics-body" class="lyrics-body"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: LIBRARY -->
+      <section class="view" id="view-library">
+        <div class="page-head">
+          <h2>Libreria del PC</h2>
+          <div class="seg-control" id="lib-seg">
+            <button class="seg-btn active" data-lib="liked">Mi piace</button>
+            <button class="seg-btn" data-lib="recent">Recenti</button>
+            <button class="seg-btn" data-lib="playlists">Playlist</button>
+          </div>
+        </div>
+        <div class="scroll-body" id="library-body">
+          <div class="empty-hint">Caricamento libreria…</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mini Player Strip (visible on non-player tabs) -->
+    <div class="mini-bar hidden" id="mini-bar">
+      <div class="mini-progress" id="mini-progress"></div>
+      <div class="mini-inner">
+        <img id="mini-cover" alt="" class="mini-cover" />
+        <div class="mini-info" id="mini-open-player">
+          <div class="mini-title" id="mini-title">Nessun brano</div>
+          <div class="mini-artist" id="mini-artist"></div>
+        </div>
+        <button class="icon-btn small" id="mini-play" aria-label="Play/Pausa">
+          <svg viewBox="0 0 24 24" class="ic" id="mini-icon-play"></svg>
+        </button>
+        <button class="icon-btn small" id="mini-next" aria-label="Successivo">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M2.8 6.4c0-.9 1-1.4 1.8-.9L12 11.1c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Zm9.4 0c0-.9 1-1.4 1.8-.9l7.4 5.6c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Z" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Apple Bottom Tab Bar -->
+    <nav class="tab-bar" id="tab-bar">
+      <button class="tab-btn active" data-tab="player">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M9.5 17.5c0 1.7-1.5 3-3.3 3S3 19.2 3 17.5s1.4-3 3.2-3c.8 0 1.5.3 2 .7V6.8c0-.7.5-1.3 1.2-1.5l9.8-2.2c.9-.2 1.8.5 1.8 1.4v11c0 1.7-1.5 3-3.3 3s-3.2-1.3-3.2-3 1.4-3 3.2-3c.8 0 1.4.3 1.9.7V7.5L9.5 9.8v7.7Z" fill="currentColor"/></svg>
+        <span>Player</span>
+      </button>
+      <button class="tab-btn" data-tab="search">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm5 11.5 5 5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
+        <span>Cerca</span>
+      </button>
+      <button class="tab-btn" data-tab="queue">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M4 6.5h16M4 12h16M4 17.5h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>Coda</span>
+      </button>
+      <button class="tab-btn" data-tab="library">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M12 20.4S3.5 15.2 3.5 9.1C3.5 6.1 5.8 4 8.4 4c1.7 0 2.9.9 3.6 2.1.7-1.2 1.9-2.1 3.6-2.1 2.6 0 4.9 2.1 4.9 5.1 0 6.1-8.5 11.3-8.5 11.3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Libreria</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Collection / Local Playlist Drill-Down Sheet -->
+  <div class="sheet-backdrop hidden" id="collection-sheet">
+    <div class="sheet-card tall">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div class="sheet-head-info">
+          <h3 id="col-title">Raccolta</h3>
+          <p id="col-sub"></p>
+        </div>
+        <button class="icon-btn small" id="col-close" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="sheet-actions">
+        <button class="primary-pill" id="col-play-all">Riproduci tutto</button>
+        <button class="secondary-pill" id="col-shuffle-all">Casuale</button>
+      </div>
+      <div class="sheet-scroll" id="col-tracks"></div>
+    </div>
+  </div>
+
+  <!-- Audio EQ & Sleep Timer Bottom Sheet -->
+  <div class="sheet-backdrop hidden" id="audio-sheet">
+    <div class="sheet-card">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Audio EQ &amp; Sleep Timer</h3>
+        <button class="icon-btn small" id="audio-close" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="sheet-section">
+        <div class="section-label">EQUALIZZATORE PC</div>
+        <div class="pill-grid" id="eq-pills">
+          <button class="pill" data-eq="0">Flat</button>
+          <button class="pill" data-eq="1">Bass</button>
+          <button class="pill" data-eq="2">Vocal</button>
+          <button class="pill" data-eq="3">Notte</button>
+          <button class="pill" data-eq="4">Alti</button>
+        </div>
+      </div>
+      <div class="sheet-section">
+        <div class="section-label">SLEEP TIMER <span id="sheet-timer-label" class="accent-txt"></span></div>
+        <div class="pill-grid" id="timer-pills">
+          <button class="pill" data-timer="0">Off</button>
+          <button class="pill" data-timer="1">15m</button>
+          <button class="pill" data-timer="2">30m</button>
+          <button class="pill" data-timer="3">45m</button>
+          <button class="pill" data-timer="4">60m</button>
+          <button class="pill" data-timer="5">Fine brano</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pairing Overlay (shown only if token missing or revoked) -->
+  <div class="auth-overlay hidden" id="auth-overlay">
+    <div class="auth-card">
+      <img src="/icon-192.png" alt="Musik" class="auth-logo" />
+      <h2>Abbina Musik Connect</h2>
+      <p id="auth-msg">Scansiona il QR code nelle Impostazioni di Musik sul PC oppure inserisci il codice token qui sotto.</p>
+      <input id="auth-token-input" type="text" placeholder="Token di abbinamento…" autocomplete="off" />
+      <button class="primary-pill full" id="auth-submit">Connetti al PC</button>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

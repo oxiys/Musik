@@ -1,0 +1,17 @@
+[package]
+name = "glassmusic-yt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glassmusic-core.workspace = true
+futures-util.workspace = true
+rustypipe.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+url.workspace = true

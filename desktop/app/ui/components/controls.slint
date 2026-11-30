@@ -1,0 +1,256 @@
+import { Theme } from "../theme.slint";
+import { AppleIcon } from "icons.slint";
+
+// Apple macOS Sequoia frosted pill search input (never collapses, mathematically centered icons)
+export component GlassSearchInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "Cerca brani, album, artisti…";
+    in property <string> shortcut-hint: "Ctrl+F";
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback submitted(string);
+    callback cleared();
+
+    height: 36px;
+    min-width: 240px;
+    preferred-width: 440px;
+    border-radius: Theme.radius-pill;
+    background: input.has-focus ? Theme.surface-2 : (hover-ta.has-hover ? Theme.surface-2 : Theme.surface-1);
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : (hover-ta.has-hover ? Theme.stroke-strong : Theme.stroke);
+    animate background { duration: Theme.fast; }
+    animate border-color { duration: Theme.fast; }
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    hover-ta := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: Theme.sp-2;
+
+        AppleIcon {
+            y: (parent.height - self.height) / 2;
+            name: "search";
+            size: 15px;
+            icon-color: input.has-focus ? Theme.accent : Theme.text-3;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            if root.text == "" : Text {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                font-family: Theme.font-sans;
+                font-size: Theme.body;
+                color: Theme.text-3;
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                overflow: elide;
+            }
+
+            input := TextInput {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                text <=> root.text;
+                font-family: Theme.font-sans;
+                font-size: Theme.body;
+                color: Theme.text-1;
+                selection-background-color: Theme.accent.transparentize(0.55);
+                selection-foreground-color: Theme.text-1;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(root.text); }
+                accepted => { root.submitted(root.text); }
+            }
+        }
+
+        if root.text != "" : Rectangle {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - 22px) / 2;
+            border-radius: 11px;
+            background: clear-ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+            animate background { duration: Theme.fast; }
+
+            clear-ta := TouchArea {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.text = "";
+                    root.cleared();
+                    input.focus();
+                }
+            }
+
+            AppleIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "close";
+                size: 10px;
+                icon-color: Theme.text-2;
+            }
+        }
+
+        if root.text == "" && !input.has-focus && root.shortcut-hint != "" : Rectangle {
+            height: 20px;
+            width: 46px;
+            y: (parent.height - 20px) / 2;
+            border-radius: Theme.radius-s;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.stroke;
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                text: root.shortcut-hint;
+                font-family: Theme.font-sans;
+                font-size: 10px;
+                font-weight: 500;
+                color: Theme.text-3;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Apple iOS/macOS pill toggle switch
+export component GlassSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: checked ? Theme.accent : (ta.has-hover ? Theme.surface-3 : Theme.surface-2);
+    border-width: 1px;
+    border-color: checked ? Theme.accent : Theme.stroke-strong;
+    animate background { duration: Theme.fast; easing: ease-out; }
+    animate border-color { duration: Theme.fast; }
+
+    ta := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    Rectangle {
+        width: ta.pressed ? 22px : 20px;
+        height: 20px;
+        y: 3px;
+        x: root.checked ? (parent.width - self.width - 3px) : 3px;
+        border-radius: 10px;
+        background: #ffffff;
+        animate x { duration: Theme.fast; easing: ease-out; }
+        animate width { duration: Theme.fast; }
+    }
+}
+
+// Apple macOS glass slider
+export component GlassSlider inherits Rectangle {
+    in-out property <float> value: 80;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    callback committed(float);
+
+    width: 196px;
+    height: 24px;
+    background: transparent;
+
+    property <bool> dragging: false;
+    property <float> ratio: clamp((value - minimum) / max(0.001, maximum - minimum), 0.0, 1.0);
+    property <length> track-h: (ta.has-hover || dragging) ? 6px : 4px;
+    animate track-h { duration: Theme.fast; }
+
+    Rectangle {
+        y: (parent.height - root.track-h) / 2;
+        width: parent.width;
+        height: root.track-h;
+        border-radius: root.track-h / 2;
+        background: Theme.surface-3;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            height: parent.height;
+            width: parent.width * root.ratio;
+            border-radius: parent.border-radius;
+            background: Theme.accent;
+        }
+    }
+
+    Rectangle {
+        width: (ta.has-hover || root.dragging) ? 16px : 14px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #ffffff;
+        border-width: 1px;
+        border-color: #00000028;
+        x: clamp(root.width * root.ratio - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: (root.height - self.height) / 2;
+        animate width { duration: Theme.fast; }
+    }
+
+    ta := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+
+        pointer-event(ev) => {
+            if (ev.button == PointerEventButton.left) {
+                if (ev.kind == PointerEventKind.down) {
+                    root.dragging = true;
+                    root.value = root.minimum + clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0) * (root.maximum - root.minimum);
+                } else if (ev.kind == PointerEventKind.up && root.dragging) {
+                    root.value = root.minimum + clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0) * (root.maximum - root.minimum);
+                    root.dragging = false;
+                    root.committed(root.value);
+                } else if (ev.kind == PointerEventKind.cancel) {
+                    root.dragging = false;
+                }
+            }
+        }
+
+        moved => {
+            if (root.dragging) {
+                root.value = root.minimum + clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0) * (root.maximum - root.minimum);
+            }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "glassmusic-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glassmusic-core.workspace = true
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+directories.workspace = true
+lru.workspace = true
+image.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

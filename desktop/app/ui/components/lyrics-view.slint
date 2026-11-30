@@ -1,0 +1,435 @@
+import { Theme } from "../theme.slint";
+import { LyricsState, NowPlaying } from "../state.slint";
+import { AppleIcon } from "icons.slint";
+
+component LyricLineRow inherits Rectangle {
+    in property <string> text;
+    in property <int> line-index;
+    in property <int> active-index;
+    in property <bool> compact: false;
+    in property <int> recenter-nonce: 0;
+    callback clicked();
+    callback became-active(length, length);
+    callback recenter-reported(length, length);
+
+    property <bool> is-active: active-index >= 0 && line-index == active-index;
+    property <bool> is-past: active-index >= 0 && line-index < active-index;
+    property <bool> is-interlude: text == "" || text == "♪" || text == "•  •  •";
+    // Signed distance rule from SimpMusic / AMLL: past lines carry +1 so already-sung lines
+    // recede faster than upcoming lines you are reading ahead.
+    property <int> dist: active-index < 0 ? 1
+                       : line-index >= active-index ? (line-index - active-index)
+                       : (active-index - line-index + 1);
+
+    changed is-active => {
+        if (self.is-active) {
+            root.became-active(self.y, self.height);
+        }
+    }
+
+    changed recenter-nonce => {
+        if (self.is-active) {
+            root.recenter-reported(self.y, self.height);
+        }
+    }
+
+    border-radius: compact ? Theme.radius-m : Theme.radius-l;
+    background: is-active
+        ? @linear-gradient(90deg, Theme.accent.transparentize(Theme.dark ? 0.80 : 0.84) 0%, Theme.accent.transparentize(Theme.dark ? 0.91 : 0.93) 100%)
+        : ta.has-hover ? Theme.surface-1
+        : transparent;
+    border-width: is-active ? 1px : 0px;
+    border-color: is-active ? Theme.accent.transparentize(Theme.dark ? 0.66 : 0.72) : transparent;
+    animate border-color { duration: Theme.normal; easing: ease-out; }
+
+    ta := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    // Glowing MP3 / Apple Music active-line focus bar
+    Rectangle {
+        x: compact ? 3px : 4px;
+        width: compact ? 3px : 3.5px;
+        height: root.is-active ? max(0px, parent.height - (compact ? 14px : 20px)) : 0px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 2px;
+        background: Theme.accent;
+        opacity: root.is-active ? 1.0 : 0.0;
+        animate height { duration: Theme.normal; easing: cubic-bezier(0.34, 1.35, 0.64, 1); }
+        animate opacity { duration: Theme.normal; easing: ease-out; }
+    }
+
+    HorizontalLayout {
+        padding-left: compact
+            ? (root.is-active ? 16px : root.dist == 1 ? 13px : 11px)
+            : (root.is-active ? 22px : root.dist == 1 ? 17px : 14px);
+        padding-right: compact ? 10px : 16px;
+        padding-top: compact
+            ? (root.is-active ? 10px : 5px)
+            : (root.is-active ? 14px : 7px);
+        padding-bottom: compact
+            ? (root.is-active ? 10px : 5px)
+            : (root.is-active ? 14px : 7px);
+        animate padding-left { duration: Theme.normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1); }
+        animate padding-top { duration: Theme.normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1); }
+        animate padding-bottom { duration: Theme.normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1); }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.is-interlude ? "•  •  •" : root.text;
+            font-family: Theme.font-sans;
+            // MP3 / iPod telescopic magnification wheel: the active sung line swells prominently,
+            // immediate neighbors bridge the scale, and distant/past lines smoothly recede.
+            font-size: compact
+                ? (root.is-active ? 20px
+                 : ta.has-hover ? 15.5px
+                 : root.active-index < 0 ? 14.5px
+                 : root.dist == 1 ? 14.5px
+                 : 13px)
+                : (root.is-active ? 30px
+                 : ta.has-hover ? 22px
+                 : root.active-index < 0 ? 20px
+                 : root.dist == 1 ? 21px
+                 : 17.5px);
+            font-weight: root.is-active ? 800 : (root.dist == 1 || ta.has-hover ? 600 : 500);
+            letter-spacing: compact
+                ? (root.is-active ? -0.35px : -0.1px)
+                : (root.is-active ? -0.65px : -0.25px);
+            color: (root.is-active || ta.has-hover) ? Theme.text-1
+                 : root.active-index < 0 ? Theme.text-2
+                 : root.is-past ? Theme.text-3
+                 : Theme.text-2;
+            opacity: (root.is-active || ta.has-hover) ? 1.0
+                   : root.active-index < 0 ? 0.72
+                   : root.is-past ? (root.dist <= 2 ? 0.50 : 0.32)
+                   : (root.dist == 1 ? 0.80 : (root.dist == 2 ? 0.58 : 0.40));
+            wrap: word-wrap;
+            horizontal-alignment: left;
+            animate font-size { duration: Theme.animations-enabled ? 250ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1); }
+            animate color { duration: Theme.normal; easing: ease-out; }
+            animate opacity { duration: Theme.normal; easing: ease-out; }
+        }
+    }
+}
+
+component OffsetChip inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+
+    height: 22px;
+    min-width: 24px;
+    border-radius: Theme.radius-pill;
+    background: ta.pressed ? Theme.surface-3 : ta.has-hover ? Theme.surface-2 : Theme.surface-1;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.stroke-strong : Theme.stroke;
+    animate background { duration: Theme.fast; }
+
+    ta := TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        alignment: center;
+        Text {
+            text: root.label;
+            font-family: Theme.font-sans;
+            font-size: 11px;
+            font-weight: 600;
+            color: Theme.text-2;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SyncedLyricsScroller inherits Rectangle {
+    in property <bool> compact: false;
+
+    background: transparent;
+    clip: true;
+
+    property <int> recenter-nonce: 0;
+    property <bool> did-initial-center: false;
+    property <int> watched-active: LyricsState.active-index;
+
+    function center-on-line(line-y: length, line-h: length) {
+        flick.content-y = -clamp(
+            line-y - flick.height * 0.34 + line-h / 2,
+            0px,
+            max(0px, flick.content-height - flick.height)
+        );
+    }
+
+    changed watched-active => {
+        if (root.watched-active < 0) {
+            flick.content-y = 0px;
+            root.did-initial-center = false;
+        }
+    }
+
+    // One-shot recenter after initial layout pass when opening lyrics mid-song
+    init-recenter := Timer {
+        interval: 60ms;
+        running: LyricsState.active-index >= 0 && !root.did-initial-center;
+        triggered => {
+            root.did-initial-center = true;
+            root.recenter-nonce += 1;
+        }
+    }
+
+    // Second-pass settle recenter so the newly magnified active lyric lands dead-center
+    // after its font-size / padding expansion finishes.
+    settle-recenter := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.recenter-nonce += 1;
+        }
+    }
+
+    flick := Flickable {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: max(self.height, synced-col.preferred-height);
+        animate content-y {
+            duration: Theme.animations-enabled ? 320ms : 0ms;
+            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+        }
+
+        synced-col := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: flick.width;
+            padding-top: root.compact ? 42px : 68px;
+            padding-bottom: root.compact ? 170px : 240px;
+            padding-left: root.compact ? 2px : 6px;
+            padding-right: root.compact ? 2px : 6px;
+            spacing: root.compact ? 6px : 10px;
+            alignment: start;
+
+            if LyricsState.active-index < 0 && NowPlaying.is-playing : HorizontalLayout {
+                padding-left: root.compact ? 14px : 18px;
+                padding-bottom: 4px;
+                Text {
+                    text: "•  •  •";
+                    font-family: Theme.font-sans;
+                    font-size: root.compact ? 15px : 20px;
+                    font-weight: 700;
+                    color: Theme.accent;
+                    opacity: 0.85;
+                }
+            }
+
+            for line[idx] in LyricsState.lines : LyricLineRow {
+                text: line.text;
+                line-index: idx;
+                active-index: LyricsState.active-index;
+                compact: root.compact;
+                recenter-nonce: root.recenter-nonce;
+                clicked => {
+                    LyricsState.seek-to-line(line.start-ms);
+                    root.center-on-line(self.y, self.height);
+                    settle-recenter.restart();
+                }
+                became-active(ly, lh) => {
+                    root.center-on-line(ly, lh);
+                    settle-recenter.restart();
+                }
+                recenter-reported(ly, lh) => {
+                    root.center-on-line(ly, lh);
+                }
+            }
+
+            if LyricsState.provider != "" : HorizontalLayout {
+                padding-left: root.compact ? 14px : 18px;
+                padding-top: Theme.sp-4;
+                Text {
+                    text: "Testi sincronizzati · \{LyricsState.provider}";
+                    font-family: Theme.font-sans;
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: Theme.text-3;
+                }
+            }
+        }
+    }
+
+    // Soft edge fade masks so lines glide cleanly out of top/bottom bounds
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.compact ? 22px : 32px;
+        background: @linear-gradient(180deg, Theme.surface-raised 0%, Theme.surface-raised.transparentize(1.0) 100%);
+    }
+    Rectangle {
+        x: 0px;
+        y: parent.height - self.height;
+        width: parent.width;
+        height: root.compact ? 34px : 48px;
+        background: @linear-gradient(0deg, Theme.surface-raised 0%, Theme.surface-raised.transparentize(1.0) 100%);
+    }
+}
+
+component PlainLyricsScroller inherits Rectangle {
+    in property <bool> compact: false;
+
+    background: transparent;
+    clip: true;
+
+    plain-flick := Flickable {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: max(self.height, plain-col.preferred-height);
+
+        plain-col := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: plain-flick.width;
+            padding-left: root.compact ? 8px : 16px;
+            padding-right: root.compact ? 8px : 16px;
+            padding-top: Theme.sp-2;
+            padding-bottom: Theme.sp-8;
+            spacing: Theme.sp-4;
+            alignment: start;
+
+            Text {
+                text: LyricsState.plain;
+                font-family: Theme.font-sans;
+                font-size: root.compact ? 14.5px : 17.5px;
+                font-weight: 500;
+                color: Theme.text-1;
+                wrap: word-wrap;
+                horizontal-alignment: left;
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.stroke;
+            }
+
+            Text {
+                text: LyricsState.provider != ""
+                    ? "Testo statico (non sincronizzato) · Fonte: \{LyricsState.provider}"
+                    : "Testo non sincronizzato disponibile per questo brano";
+                font-family: Theme.font-sans;
+                font-size: 11px;
+                color: Theme.text-3;
+                wrap: word-wrap;
+                horizontal-alignment: left;
+            }
+        }
+    }
+}
+
+// Spotify / Apple Music-inspired synced & plain lyrics viewer.
+// Used in both the 320px right side panel (compact: true) and full NowPlayingPage (compact: false).
+export component SyncedLyricsView inherits VerticalLayout {
+    in property <bool> compact: false;
+    in property <bool> show-header: true;
+
+    spacing: Theme.sp-2;
+
+    // Compact status + sync offset bar (shown in side panel)
+    if root.show-header && LyricsState.kind != "none" : HorizontalLayout {
+        spacing: Theme.sp-2;
+        alignment: space-between;
+        padding-left: 4px;
+        padding-right: 4px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+
+            if LyricsState.kind == "synced" : Rectangle {
+                width: 6px;
+                height: 6px;
+                y: (parent.height - 6px) / 2;
+                border-radius: 3px;
+                background: Theme.accent;
+            }
+
+            Text {
+                text: LyricsState.kind == "synced"
+                    ? (LyricsState.provider != "" ? "Sincronizzati · \{LyricsState.provider}" : "Sincronizzati")
+                    : (LyricsState.provider != "" ? "Testo · \{LyricsState.provider}" : "Testo non sincronizzato");
+                font-family: Theme.font-sans;
+                font-size: 11px;
+                font-weight: 600;
+                color: LyricsState.kind == "synced" ? Theme.text-2 : Theme.text-3;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if LyricsState.kind == "synced" : HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+
+            OffsetChip {
+                label: "−";
+                clicked => { LyricsState.adjust-offset(-100); }
+            }
+            if LyricsState.offset-ms != 0 : Text {
+                text: "\{LyricsState.offset-ms}ms";
+                font-family: Theme.font-sans;
+                font-size: 10.5px;
+                font-weight: 600;
+                color: Theme.text-3;
+                vertical-alignment: center;
+            }
+            OffsetChip {
+                label: "+";
+                clicked => { LyricsState.adjust-offset(100); }
+            }
+        }
+    }
+
+    if LyricsState.kind == "synced" : SyncedLyricsScroller {
+        vertical-stretch: 1;
+        compact: root.compact;
+    }
+
+    if LyricsState.kind == "plain" : PlainLyricsScroller {
+        vertical-stretch: 1;
+        compact: root.compact;
+    }
+
+    if LyricsState.kind == "none" : VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        spacing: Theme.sp-3;
+
+        HorizontalLayout {
+            alignment: center;
+            AppleIcon {
+                name: "lyrics";
+                size: root.compact ? 30px : 38px;
+                icon-color: Theme.text-3;
+            }
+        }
+        Text {
+            text: "Nessun testo trovato per questo brano";
+            font-family: Theme.font-sans;
+            font-size: Theme.body;
+            color: Theme.text-2;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

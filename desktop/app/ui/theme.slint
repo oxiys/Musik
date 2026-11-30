@@ -1,0 +1,85 @@
+// Musik design tokens
+// Layered, content-first dark/light surfaces with bundled SF-style Inter typography.
+// Single source of truth: no scattered hex colors or font sizes in views.
+
+import "../../../assets/fonts/Inter-Regular.ttf";
+import "../../../assets/fonts/Inter-Medium.ttf";
+import "../../../assets/fonts/Inter-SemiBold.ttf";
+import "../../../assets/fonts/Inter-Bold.ttf";
+import "../../../assets/fonts/Inter-ExtraBold.ttf";
+
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <bool> dwm-active: false;
+    in-out property <bool> animations-enabled: true;
+
+    // Accent follows cover / Musik brand / Windows system (OKLCH-corrected in Rust); Musik crimson fallback
+    in-out property <color> accent: dark ? #fa2d48 : #d61f38;
+    in-out property <color> system-accent: dark ? #fa2d48 : #d61f38;
+    // Dynamically adjusted in Rust for WCAG contrast on any extracted cover accent
+    in-out property <color> text-on-accent: #ffffff;
+
+    // ---- Surface stack (back to front) ----
+    // base: window chrome (sidebar, top bar, player bar) — panel: the main content canvas —
+    // raised: cards/sections inside the panel. Solid colors: cheap to rasterize, crisp text.
+    out property <color> surface-base: dark ? #08080a : #e8e9ed;
+    out property <color> surface-panel: dark ? #121215 : #ffffff;
+    out property <color> surface-raised: dark ? #1b1b20 : #f3f4f7;
+    out property <brush> surface-solid: surface-base;
+
+    // Neutral state overlays usable on any surface
+    out property <brush> surface-1: dark ? #ffffff0a : #0000000a;   // rest fill / inputs
+    out property <brush> surface-2: dark ? #ffffff14 : #00000012;   // hover
+    out property <brush> surface-3: dark ? #ffffff21 : #0000001c;   // pressed / tracks
+    out property <brush> surface-sidebar: transparent;
+    out property <brush> surface-dock: transparent;
+    out property <brush> surface-overlay: dark ? #202026 : #ffffff;   // menus, dialogs, toasts
+    out property <brush> stroke: dark ? #ffffff0f : #00000012;
+    out property <brush> stroke-strong: dark ? #ffffff1c : #0000001f;
+    out property <brush> specular-line: dark ? #ffffff12 : #ffffffcc;
+    out property <brush> separator: dark ? #ffffff0d : #0000000f;
+    out property <brush> veil: dark ? #0c0c0f55 : #ffffff75;
+
+    // Foreground hierarchy (WCAG >= 4.5:1 for text-1/text-2)
+    out property <color> text-1: dark ? #ffffff : #111113;
+    out property <color> text-2: dark ? #ffffffa8 : #111113a6;
+    out property <color> text-3: dark ? #ffffff61 : #11111366;
+    out property <color> danger: dark ? #ff453a : #d70015;
+
+    // Fonts (bundled Inter v4.1 — Apple SF Pro-inspired neo-grotesque)
+    out property <string> font-sans: "Inter";
+    out property <string> font-icons: "Segoe Fluent Icons";
+
+    // Geometry
+    out property <length> radius-s: 6px;
+    out property <length> radius-m: 10px;
+    out property <length> radius-l: 14px;
+    out property <length> radius-xl: 20px;
+    out property <length> radius-pill: 999px;
+
+    out property <length> sp-1: 4px;
+    out property <length> sp-2: 8px;
+    out property <length> sp-3: 12px;
+    out property <length> sp-4: 16px;
+    out property <length> sp-6: 24px;
+    out property <length> sp-8: 32px;
+
+    // Typography ramp (bolder, tighter display sizes)
+    out property <length> caption: 12px;
+    out property <length> body: 14px;
+    out property <length> body-strong: 14px;
+    out property <length> subtitle: 21px;
+    out property <length> title: 32px;
+    out property <length> display: 48px;
+
+    // Vector icon sizes
+    out property <length> icon-xs: 13px;
+    out property <length> icon-s: 16px;
+    out property <length> icon-m: 19px;
+    out property <length> icon-l: 28px;
+
+    // Motion (controlled by the in-app "Animazioni" setting)
+    out property <duration> fast: animations-enabled ? 140ms : 0ms;
+    out property <duration> normal: animations-enabled ? 230ms : 0ms;
+    out property <duration> slow: animations-enabled ? 420ms : 0ms;
+}

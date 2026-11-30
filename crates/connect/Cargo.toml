@@ -1,0 +1,18 @@
+[package]
+name = "glassmusic-connect"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glassmusic-core.workspace = true
+glassmusic-yt.workspace = true
+glassmusic-store.workspace = true
+axum.workspace = true
+qrcode.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+rand.workspace = true

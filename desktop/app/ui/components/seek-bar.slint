@@ -1,0 +1,96 @@
+import { Theme } from "../theme.slint";
+
+// SeekBar (Section 8.3 & Lesson 2):
+// - 4px track expanding to 6px on hover/drag
+// - Thumb visible ONLY on hover or drag
+// - Strictly commits seek ONLY on pointer release
+// - Lightweight linear interpolation localized to the bar's dirty rect
+export component SeekBar inherits Rectangle {
+    in property <int> pos-ms: 0;
+    in property <int> dur-ms: 0;
+    in property <bool> interactive: true;
+    in property <bool> interpolate: true;
+    in property <bool> on-dark: false;
+    in property <bool> island-style: false;
+    out property <bool> is-dragging: dragging;
+    callback seek-committed(int);
+
+    height: island-style ? 20px : 18px;
+    background: transparent;
+
+    property <bool> dragging: false;
+    property <float> drag-ratio: 0.0;
+    property <float> live-ratio: dur-ms > 0 ? clamp(pos-ms / dur-ms, 0.0, 1.0) : 0.0;
+    property <float> display-ratio: dragging ? drag-ratio : live-ratio;
+    property <length> track-h: island-style
+        ? ((ta.has-hover || dragging) ? 8px : 6px)
+        : ((ta.has-hover || dragging) ? 6px : 4px);
+
+    animate track-h { duration: Theme.fast; easing: ease-out; }
+
+    track := Rectangle {
+        y: (parent.height - root.track-h) / 2;
+        width: parent.width;
+        height: root.track-h;
+        border-radius: root.track-h / 2;
+        background: root.island-style ? #ffffff26
+                  : root.on-dark ? #ffffff2c
+                  : Theme.surface-3;
+
+        fill := Rectangle {
+            x: 0px;
+            y: 0px;
+            height: parent.height;
+            width: parent.width * root.display-ratio;
+            border-radius: parent.border-radius;
+            background: root.island-style
+                ? ((ta.has-hover || root.dragging) ? #ffffff : #ffffffa8)
+                : Theme.accent;
+            animate background { duration: Theme.animations-enabled ? 220ms : 0ms; easing: ease-out; }
+            animate width {
+                duration: (!root.dragging && root.interpolate && Theme.animations-enabled) ? 240ms : 0ms;
+                easing: linear;
+            }
+        }
+    }
+
+    if !root.island-style : thumb := Rectangle {
+        width: root.dragging ? 14px : 12px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.on-dark ? #ffffff : Theme.text-1;
+        border-width: 2px;
+        border-color: Theme.accent;
+        x: clamp(root.width * root.display-ratio - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: (root.height - self.height) / 2;
+        opacity: (ta.has-hover || root.dragging) && root.dur-ms > 0 ? 1.0 : 0.0;
+        animate opacity { duration: Theme.fast; }
+        animate width { duration: Theme.fast; }
+    }
+
+    ta := TouchArea {
+        enabled: root.interactive && root.dur-ms > 0;
+        mouse-cursor: pointer;
+
+        pointer-event(ev) => {
+            if (ev.button == PointerEventButton.left) {
+                if (ev.kind == PointerEventKind.down) {
+                    root.dragging = true;
+                    root.drag-ratio = clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0);
+                } else if (ev.kind == PointerEventKind.up && root.dragging) {
+                    root.drag-ratio = clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0);
+                    root.dragging = false;
+                    root.seek-committed(round(root.drag-ratio * root.dur-ms));
+                } else if (ev.kind == PointerEventKind.cancel) {
+                    root.dragging = false;
+                }
+            }
+        }
+
+        moved => {
+            if (root.dragging) {
+                root.drag-ratio = clamp(self.mouse-x / max(1px, root.width), 0.0, 1.0);
+            }
+        }
+    }
+}

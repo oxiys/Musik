@@ -1,0 +1,289 @@
+import { TrackRow, ShelfSection, CardItem, LyricRow, PlaylistSummary, SavedCollectionRow } from "models.slint";
+
+// Granular playback state shared by AppWindow and MiniPlayerWindow
+export global NowPlaying {
+    in-out property <bool> has-track: false;
+    in-out property <string> track-id: "";
+    in-out property <string> title: "Nessun brano";
+    in-out property <string> artist: "Scegli qualcosa da ascoltare";
+    in-out property <string> album: "";
+    in-out property <string> album-id: "";
+    in-out property <string> artist-id: "";
+    in-out property <image> cover;
+    in-out property <bool> has-cover: false;
+    in-out property <bool> liked: false;
+
+    // Play intent vs actual playback state (Lesson 8)
+    in-out property <bool> play-when-ready: false;
+    in-out property <bool> is-playing: false;
+    in-out property <bool> is-loading: false;
+    in-out property <bool> is-buffering: false;
+
+    // 4 Hz position updates (linear 250ms interpolation handled locally in SeekBar only when visible)
+    in-out property <int> pos-ms: 0;
+    in-out property <int> dur-ms: 0;
+    in-out property <string> pos-text: "0:00";
+    in-out property <string> dur-text: "0:00";
+    in-out property <string> rem-text: "-0:00";
+
+    in-out property <float> volume: 0.8;
+    in-out property <bool> muted: false;
+    in-out property <bool> shuffle: false;
+    in-out property <int> repeat-mode: 0; // 0=Off, 1=All, 2=One
+
+    in-out property <string> track-info-text: "";
+    in-out property <string> codec-badge: "";
+    in-out property <string> current-lyric: "";
+    in-out property <bool> window-visible: true;
+
+    // Sleep timer state (shared with Dynamic Island)
+    in-out property <bool> sleep-timer-active: false;
+    in-out property <string> sleep-timer-text: "";
+    in-out property <int> sleep-timer-mode: 0; // 0=Off, 1=15m, 2=30m, 3=45m, 4=60m, 5=EndOfTrack
+
+    // 3-layer cover-tinted glass backdrop crossfade slots (48x48 blurred cover)
+    in-out property <image> backdrop-a;
+    in-out property <image> backdrop-b;
+    in-out property <bool> backdrop-has-image: false;
+    in-out property <bool> backdrop-use-b: false;
+
+    // Playback callbacks
+    callback play-pause();
+    callback next();
+    callback previous();
+    callback seek-ms(int);
+    callback seek-relative-s(int);
+    callback set-volume(float);
+    callback adjust-volume(float);
+    callback toggle-mute();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-like-current();
+    callback start-radio-current();
+    callback set-sleep-timer(int);
+    callback open-now-playing();
+    callback toggle-mini-player();
+    callback open-current-album();
+    callback open-current-artist();
+}
+
+export global LyricsState {
+    in-out property <string> kind: "none"; // "synced" | "plain" | "none"
+    in-out property <string> provider: "";
+    in-out property <[LyricRow]> lines;
+    in-out property <string> plain: "";
+    in-out property <int> active-index: -1;
+    in-out property <int> offset-ms: 0;
+
+    callback adjust-offset(int);
+    callback seek-to-line(int);
+}
+
+export global SettingsState {
+    in-out property <int> theme-mode: 0;          // 0=System, 1=Dark, 2=Light
+    in-out property <int> accent-mode: 0;         // 0=Dynamic, 1=Musik, 2=System
+    in-out property <int> cover-intensity: 80;    // 0..=100
+    in-out property <int> audio-quality: 0;       // 0=High, 1=DataSaver
+    in-out property <bool> audio-only-radio: true;
+    in-out property <bool> replaygain: false;
+    in-out property <int> eq-preset: 0;           // 0=Flat, 1=BassBoost, 2=Vocal, 3=LateNight, 4=Treble, 5=Custom
+    in-out property <int> eq-b0: 0;               // 60 Hz (-12..=12 dB)
+    in-out property <int> eq-b1: 0;               // 170 Hz
+    in-out property <int> eq-b2: 0;               // 400 Hz
+    in-out property <int> eq-b3: 0;               // 1 kHz
+    in-out property <int> eq-b4: 0;               // 3.5 kHz
+    in-out property <int> eq-b5: 0;               // 10 kHz
+    in-out property <bool> close-to-tray: true;
+    in-out property <bool> auto-start: false;
+    in-out property <bool> mini-idle-transparency: true;
+    in-out property <bool> animations: true;
+    in-out property <bool> mini-pinned: true;
+    in-out property <int> mini-size: 1;           // 0=Pill, 1=Card, 2=Square
+    in-out property <string> storage-img-text: "0 MB";
+    in-out property <string> storage-db-text: "0 KB";
+    in-out property <string> app-version: "0.1.0";
+    in-out property <string> last-extract-source: "Nessuna riproduzione";
+
+    // Musik Connect (local LAN remote control for phone PWA / future Android app)
+    in-out property <bool> remote-enabled: true;
+    in-out property <bool> remote-listening: false;
+    in-out property <string> remote-addr: "";
+    in-out property <string> remote-pair-url: "";
+    in-out property <string> remote-status-text: "Avvio…";
+    in-out property <int> remote-clients-count: 0;
+    in-out property <image> remote-qr;
+    in-out property <bool> remote-has-qr: false;
+
+    callback apply-theme-mode(int);
+    callback apply-accent-mode(int);
+    callback apply-cover-intensity(int);
+    callback apply-audio-quality(int);
+    callback apply-audio-only-radio(bool);
+    callback apply-replaygain(bool);
+    callback apply-eq-preset(int);
+    callback apply-eq-band(int, int);
+    callback apply-close-to-tray(bool);
+    callback apply-auto-start(bool);
+    callback apply-mini-idle-transparency(bool);
+    callback apply-animations(bool);
+    callback apply-remote-enabled(bool);
+    callback copy-remote-url();
+    callback regenerate-remote-token();
+    callback clear-image-cache();
+    callback vacuum-database();
+    callback export-library();
+    callback import-library();
+    callback run-health-check();
+    callback open-logs-folder();
+}
+
+export global AppUi {
+    // Active page: "home" | "explore" | "search" | "album" | "artist" | "playlist" |
+    //              "liked" | "recent" | "local-playlist" | "now-playing" | "settings"
+    in-out property <string> active-page: "home";
+    in-out property <bool> can-back: false;
+    in-out property <bool> can-forward: false;
+
+    in-out property <bool> queue-panel-open: false;
+    in-out property <int> queue-panel-tab: 0; // 0=Queue, 1=Lyrics
+    in-out property <bool> focus-mode: false;
+    in-out property <bool> audio-sheet-open: false;
+    in-out property <bool> shortcuts-open: false;
+
+    // Search
+    in-out property <string> search-query: "";
+    in-out property <int> search-filter: 0; // 0=All,1=Songs,2=Albums,3=Artists,4=Playlists,5=Videos
+    in-out property <bool> search-loading: false;
+    in-out property <string> search-error: "";
+    in-out property <[string]> search-history;
+    in-out property <bool> search-has-top-result: false;
+    in-out property <CardItem> search-top-result;
+    in-out property <[TrackRow]> search-tracks;
+    in-out property <[CardItem]> search-albums;
+    in-out property <[CardItem]> search-artists;
+    in-out property <[CardItem]> search-playlists;
+
+    // Home & Explore
+    in-out property <bool> home-loading: true;
+    in-out property <string> home-error: "";
+    in-out property <[ShelfSection]> home-shelves;
+    in-out property <[CardItem]> home-quick-items;
+    in-out property <bool> explore-loading: false;
+    in-out property <string> explore-error: "";
+    in-out property <[ShelfSection]> explore-shelves;
+
+    // Album / Playlist / Local Playlist detail
+    in-out property <bool> detail-loading: false;
+    in-out property <string> detail-error: "";
+    in-out property <string> detail-id: "";
+    in-out property <string> detail-kind: ""; // "album" | "playlist" | "local"
+    in-out property <string> detail-title: "";
+    in-out property <string> detail-subtitle: "";
+    in-out property <string> detail-meta: "";
+    in-out property <image> detail-cover;
+    in-out property <bool> detail-has-cover: false;
+    in-out property <bool> detail-saved: false;
+    in-out property <bool> detail-has-more: false;
+    in-out property <[TrackRow]> detail-tracks;
+    in-out property <string> detail-filter: "";
+    in-out property <int> detail-sort: 0; // 0=Default, 1=Title, 2=Artist, 3=Duration
+
+    // Artist detail
+    in-out property <bool> artist-loading: false;
+    in-out property <string> artist-error: "";
+    in-out property <string> artist-id: "";
+    in-out property <string> artist-name: "";
+    in-out property <string> artist-desc: "";
+    in-out property <image> artist-banner;
+    in-out property <bool> artist-has-banner: false;
+    in-out property <color> artist-accent: #d946ef;
+    in-out property <bool> artist-show-all-tracks: false;
+    in-out property <[TrackRow]> artist-tracks;
+    in-out property <[CardItem]> artist-albums;
+    in-out property <[CardItem]> artist-singles;
+    in-out property <[CardItem]> artist-similar;
+
+    // Library
+    in-out property <[TrackRow]> liked-tracks;
+    in-out property <[TrackRow]> recent-tracks;
+    in-out property <string> liked-meta: "";
+    in-out property <string> recent-meta: "";
+    in-out property <string> library-filter: "";
+    in-out property <int> library-sort: 0; // 0=Default, 1=Title, 2=Artist, 3=Duration
+    in-out property <[PlaylistSummary]> local-playlists;
+    in-out property <[SavedCollectionRow]> saved-collections;
+    in-out property <int> active-local-playlist-id: -1;
+
+    // Queue
+    in-out property <[TrackRow]> queue-items;
+    in-out property <int> queue-current-index: -1;
+    in-out property <int> queue-radio-start: -1;
+
+    // Banners, Toasts, Context Menu, Dialogs
+    in-out property <bool> toast-visible: false;
+    in-out property <string> toast-text: "";
+    in-out property <bool> health-banner-visible: false;
+    in-out property <string> health-banner-text: "";
+    in-out property <bool> ytdlp-prompt-visible: false;
+
+    in-out property <bool> ctx-open: false;
+    in-out property <length> ctx-x: 0px;
+    in-out property <length> ctx-y: 0px;
+    in-out property <string> ctx-track-id: "";
+    in-out property <string> ctx-track-title: "";
+    in-out property <string> ctx-album-id: "";
+    in-out property <string> ctx-artist-id: "";
+
+    in-out property <bool> create-playlist-dialog-open: false;
+    in-out property <bool> rename-playlist-dialog-open: false;
+
+    // Navigation & actions
+    callback navigate(string);
+    callback navigate-back();
+    callback navigate-forward();
+    callback submit-search(string, int);
+    callback remove-search-history-item(string);
+    callback clear-search-history();
+    callback retry-current-page();
+    callback open-card(string, string);        // kind, id
+    callback start-radio-card(string, string); // kind, id
+    callback play-detail-all(bool);            // shuffle
+    callback play-detail-track(int);
+    callback toggle-save-detail();
+    callback load-more-playlist();
+    callback play-artist-top();
+    callback play-artist-radio();
+    callback play-artist-track(int);
+    callback play-search-track(int);
+    callback play-liked-track(int);
+    callback play-recent-track(int);
+    callback apply-library-filter(string, int);
+    callback apply-detail-filter(string, int);
+    callback open-local-playlist(int);
+    callback create-local-playlist(string);
+    callback rename-local-playlist(int, string);
+    callback delete-local-playlist(int);
+    callback move-local-playlist-track(int, int);
+    callback remove-local-playlist-track(int);
+    callback toggle-like-track(string);
+    callback play-queue-index(int);
+    callback move-queue-item(int, int);
+    callback remove-queue-item(int);
+    callback clear-queue();
+
+    // Context menu actions
+    callback ctx-play-next();
+    callback ctx-add-queue();
+    callback ctx-start-radio();
+    callback ctx-go-album();
+    callback ctx-go-artist();
+    callback ctx-copy-link();
+    callback ctx-add-to-playlist(int);
+    callback ctx-open-video-browser();
+
+    // Prompts & banners
+    callback confirm-ytdlp(bool);
+    callback dismiss-health-banner();
+    callback request-focus-search();
+    callback quit-app();
+}
