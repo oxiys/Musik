@@ -13,16 +13,20 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.musik.app.MusikApplication
+import com.musik.app.R
 import com.musik.app.core.MusikNative
 import com.musik.app.data.LyricsModel
 import com.musik.app.data.MusikRepository
 import com.musik.app.data.RepeatMode
 import com.musik.app.data.Track
 import com.musik.app.data.findActiveLyricLine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,17 +75,21 @@ class PlaybackManager(
     private var controller: MediaController? = null
     private var pendingPlayback: Pair<MediaItem, Long>? = null
     private var playJob: Job? = null
+    private var radioJob: Job? = null
     private var lyricsJob: Job? = null
     private var pollJob: Job? = null
     private var bgHistoryJob: Job? = null
     private var bgPrefetchJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var prefetchedTrackId: String? = null
     private var loggedHistoryTrackId: String? = null
     private var retriedErrorTrackId: String? = null
     private var listenedAccumMs: Long = 0L
     private var lastObservedPosMs: Long = 0L
     private var originalQueue: List<Track> = emptyList()
-    private var dataSaver: Boolean = false
+    private val app: MusikApplication? = context.applicationContext as? MusikApplication
+    private var dataSaver: Boolean = app?.settingsStore?.state?.value?.dataSaver ?: false
+    private var audioOnlyRadio: Boolean = app?.settingsStore?.state?.value?.audioOnlyRadio ?: true
 
     @Volatile
     private var uiVisible: Boolean = true
@@ -137,7 +145,10 @@ class PlaybackManager(
                     it.copy(
                         isLoading = false,
                         isPlaying = false,
-                        error = "Errore riproduzione: ${error.localizedMessage ?: "stream non disponibile"}",
+                        error = context.getString(
+                            R.string.playback_error,
+                            error.localizedMessage ?: context.getString(R.string.stream_load_error),
+                        ),
                     )
                 }
             }
@@ -228,10 +239,30 @@ class PlaybackManager(
 
     fun setDataSaver(enabled: Boolean) {
         dataSaver = enabled
+        app?.settingsStore?.setDataSaver(enabled)
+    }
+
+    fun setAudioOnlyRadio(enabled: Boolean) {
+        audioOnlyRadio = enabled
+        app?.settingsStore?.setAudioOnlyRadio(enabled)
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        app?.settingsStore?.setSleepTimerMinutes(minutes)
+        if (minutes > 0) {
+            sleepTimerJob = scope.launch {
+                delay(minutes.toLong() * 60_000L)
+                pause()
+                app?.settingsStore?.setSleepTimerMinutes(0)
+            }
+        }
     }
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
+        radioJob?.cancel()
         val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
         originalQueue = tracks
         val activeQueue = if (shuffle) {
@@ -264,9 +295,10 @@ class PlaybackManager(
             )
         }
         playTrackInternal(track, startPosMs = startPosMs)
-        scope.launch(Dispatchers.IO) {
+        radioJob?.cancel()
+        radioJob = scope.launch(Dispatchers.IO) {
             MusikNative.ensureInitialized(context)
-            repo.radio(track.id, audioOnly = true).onSuccess { radio ->
+            repo.radio(track.id, audioOnly = audioOnlyRadio).onSuccess { radio ->
                 val extras = radio.tracks.filter { it.id != track.id }
                 if (extras.isNotEmpty()) {
                     _state.update { st ->
@@ -334,6 +366,7 @@ class PlaybackManager(
         stopPositionPolling()
         cancelBackgroundTimers()
         playJob?.cancel()
+        radioJob?.cancel()
         lyricsJob?.cancel()
         pendingPlayback = null
         controller?.removeListener(playerListener)
@@ -412,6 +445,7 @@ class PlaybackManager(
     fun adjustLyricsOffset(deltaMs: Int) {
         _state.update { st ->
             val next = (st.lyricsOffsetMs + deltaMs).coerceIn(-10_000, 10_000)
+            app?.settingsStore?.setLyricsOffsetMs(next)
             val line = if (st.lyrics.isSynced) {
                 findActiveLyricLine(st.lyrics.lines, st.posMs, next)
             } else -1
@@ -445,6 +479,7 @@ class PlaybackManager(
     ) {
         attach()
         playJob?.cancel()
+        radioJob?.cancel()
         lyricsJob?.cancel()
         cancelBackgroundTimers()
         prefetchedTrackId = null
@@ -474,24 +509,33 @@ class PlaybackManager(
 
         // Resolve audio stream via Rust engine + local RangeProxy
         playJob = scope.launch {
+            val offlineUri = app?.trackDownloader?.getPlayableOfflineUri(track.id)
+            if (offlineUri != null) {
+                ensureActive()
+                if (_state.value.currentTrack?.id != track.id) return@launch
+                Log.i(TAG, "Playing offline track ${track.id}: $offlineUri")
+                _state.update { it.copy(codecBadge = context.getString(R.string.offline_badge)) }
+                val mediaItem = MediaItem.Builder()
+                    .setMediaId(track.id)
+                    .setUri(offlineUri)
+                    .setMediaMetadata(buildMediaMetadata(track))
+                    .build()
+                dispatchMediaItem(mediaItem, startPosMs)
+                return@launch
+            }
+
             MusikNative.ensureInitialized(context)
             val streamRes = repo.resolveStream(
                 trackId = track.id,
                 dataSaver = dataSaver,
                 bypassCache = bypassCache,
             )
+            ensureActive()
+            if (_state.value.currentTrack?.id != track.id) return@launch
             streamRes.onSuccess { info ->
+                if (!isActive || _state.value.currentTrack?.id != track.id) return@onSuccess
                 Log.i(TAG, "Resolved stream for ${track.id}: ${info.codecBadge} via ${info.source} -> ${info.playUrl}")
                 _state.update { it.copy(codecBadge = info.codecBadge) }
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artistDisplay)
-                    .setAlbumTitle(track.albumTitle)
-                    .apply {
-                        val art = track.sizedThumb(320)
-                        if (art.isNotBlank()) setArtworkUri(Uri.parse(art))
-                    }
-                    .build()
 
                 val cleanMime = info.mime
                     .substringBefore(';')
@@ -503,27 +547,18 @@ class PlaybackManager(
                     .setMediaId(track.id)
                     .setUri(info.playUrl)
                     .apply { if (cleanMime != null) setMimeType(cleanMime) }
-                    .setMediaMetadata(metadata)
+                    .setMediaMetadata(buildMediaMetadata(track))
                     .build()
-
-                val mc = controller
-                if (mc != null) {
-                    pendingPlayback = null
-                    mc.setMediaItem(mediaItem, startPosMs)
-                    mc.prepare()
-                    mc.play()
-                } else {
-                    Log.w(TAG, "MediaController not yet connected, queueing ${track.id}")
-                    pendingPlayback = mediaItem to startPosMs
-                    attach()
-                }
+                dispatchMediaItem(mediaItem, startPosMs)
             }.onFailure { err ->
+                if (err is CancellationException) throw err
+                if (!isActive || _state.value.currentTrack?.id != track.id) return@onFailure
                 Log.e(TAG, "resolveStream failed for ${track.id}: ${err.message}", err)
                 _state.update {
                     it.copy(
                         isLoading = false,
                         isPlaying = false,
-                        error = err.message ?: "Impossibile caricare lo stream audio",
+                        error = err.message ?: context.getString(R.string.stream_load_error),
                     )
                 }
             }
@@ -533,7 +568,59 @@ class PlaybackManager(
         if (uiVisible) {
             fetchLyricsAsync(track)
         }
+        // If track came from a stripped card without valid artist or duration, enrich asynchronously
+        if (!track.hasValidArtist() || track.durationS == 0) {
+            scope.launch(Dispatchers.IO) {
+                repo.trackDetails(track.id).onSuccess { detailed ->
+                    _state.update { st ->
+                        val updatedQueue = st.queue.map { q ->
+                            if (q.id == track.id) mergeTrackDetails(q, detailed) else q
+                        }
+                        val updatedCurrent = st.currentTrack?.let { cur ->
+                            if (cur.id == track.id) mergeTrackDetails(cur, detailed) else cur
+                        }
+                        val durMs = if (st.currentTrack?.id == track.id && st.durMs <= 0L && detailed.durationS > 0) {
+                            detailed.durationS.toLong() * 1000L
+                        } else {
+                            st.durMs
+                        }
+                        st.copy(currentTrack = updatedCurrent, queue = updatedQueue, durMs = durMs)
+                    }
+                }
+            }
+        }
     }
+
+    private fun buildMediaMetadata(track: Track): MediaMetadata = MediaMetadata.Builder()
+        .setTitle(track.title)
+        .setArtist(if (track.artists.isEmpty()) context.getString(R.string.unknown_artist) else track.artistDisplay)
+        .setAlbumTitle(track.albumTitle)
+        .apply {
+            val art = track.sizedThumb(320)
+            if (art.isNotBlank()) setArtworkUri(Uri.parse(art))
+        }
+        .build()
+
+    private fun dispatchMediaItem(mediaItem: MediaItem, startPosMs: Long) {
+        val mc = controller
+        if (mc != null) {
+            pendingPlayback = null
+            mc.setMediaItem(mediaItem, startPosMs)
+            mc.prepare()
+            mc.play()
+        } else {
+            Log.w(TAG, "MediaController not yet connected, queueing ${mediaItem.mediaId}")
+            pendingPlayback = mediaItem to startPosMs
+            attach()
+        }
+    }
+
+    private fun mergeTrackDetails(cur: Track, detailed: Track): Track = cur.copy(
+        artists = if (!cur.hasValidArtist() && detailed.hasValidArtist()) detailed.artists else cur.artists,
+        album = cur.album ?: detailed.album,
+        durationS = if (cur.durationS == 0 && detailed.durationS > 0) detailed.durationS else cur.durationS,
+        thumb = cur.thumb.ifBlank { detailed.thumb },
+    )
 
     private fun fetchLyricsAsync(track: Track) {
         lyricsJob?.cancel()

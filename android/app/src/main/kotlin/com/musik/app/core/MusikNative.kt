@@ -1,10 +1,12 @@
 package com.musik.app.core
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -26,14 +28,20 @@ object MusikNative {
         if (initialized.get()) return@withContext Result.success(Unit)
         initMutex.withLock {
             if (initialized.get()) return@withContext Result.success(Unit)
-            runCatching {
+            try {
                 ensureLibraryLoaded()
                 val appCtx = context.applicationContext
-                val resp = nativeInit(appCtx, appCtx.filesDir.absolutePath)
+                val lang = Locale.getDefault().language.ifBlank { "en" }
+                val resp = nativeInit(appCtx, appCtx.filesDir.absolutePath, lang)
                 if (!resp.contains("\"ok\":true")) {
                     error("Native init failed: $resp")
                 }
                 initialized.set(true)
+                Result.success(Unit)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                Result.failure(err)
             }
         }
     }
@@ -53,7 +61,7 @@ object MusikNative {
     }
 
     @JvmStatic
-    private external fun nativeInit(context: Context, dataDir: String): String
+    private external fun nativeInit(context: Context, dataDir: String, lang: String): String
 
     @JvmStatic
     private external fun nativeCall(method: String, payloadJson: String): String

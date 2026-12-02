@@ -36,7 +36,17 @@ data class Track(
     val kind: String = "Song",
 ) {
     val artistDisplay: String
-        get() = artists.joinToString(", ") { it.name }.ifBlank { "Artista sconosciuto" }
+        get() = artists.joinToString(", ") { it.name }.ifBlank { "Unknown artist" }
+
+    fun hasValidArtist(): Boolean = artists.any {
+        val clean = it.name.trim().lowercase()
+        clean.isNotEmpty() &&
+            clean !in setOf(
+                "song", "video", "brano", "single", "singolo", "album",
+                "episode", "episodio", "podcast", "playlist", "ep",
+                "artista sconosciuto", "unknown artist",
+            )
+    }
 
     val primaryArtistId: String?
         get() = artists.firstOrNull { !it.id.isNullOrBlank() }?.id
@@ -113,7 +123,7 @@ sealed class ShelfItemUi {
             is TrackItem -> track.artistDisplay
             is AlbumItem -> listOfNotNull(album.artist.takeIf { it.isNotBlank() }, album.year?.toString()).joinToString(" · ")
             is PlaylistItem -> playlist.author
-            is ArtistItem -> artist.subscribers ?: "Artista"
+            is ArtistItem -> artist.subscribers.orEmpty()
         }
 
     val thumb: String
@@ -378,6 +388,24 @@ enum class RepeatMode {
         ONE -> OFF
     }
 }
+
+@Serializable
+data class DownloadedTrack(
+    val track: Track,
+    val uri: String,
+    val fileName: String,
+    val sizeBytes: Long = 0L,
+    val downloadedAtMs: Long = 0L,
+)
+
+data class AppSettingsUi(
+    val dataSaver: Boolean = false,
+    val audioOnlyRadio: Boolean = true,
+    val sleepTimerMinutes: Int = 0,
+    val lyricsOffsetMs: Int = 0,
+    val downloadTreeUri: String? = null,
+    val downloadFolderLabel: String = "",
+)
 
 fun resizeGoogleThumb(url: String, px: Int): String {
     if (url.isBlank() || px <= 0) return url

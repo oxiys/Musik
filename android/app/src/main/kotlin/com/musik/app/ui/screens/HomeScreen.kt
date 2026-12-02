@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,11 +51,10 @@ import com.musik.app.ui.theme.MusikColors
 fun HomeScreen(
     ui: MusikUiState,
     pcConnected: Boolean,
-    pcName: String,
     onSetFeedMode: (Int) -> Unit,
     onRefresh: () -> Unit,
     onOpenItem: (ShelfItemUi) -> Unit,
-    onOpenConnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -91,39 +91,32 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f),
             )
 
-            // Quick Connect status pill
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (pcConnected) MusikColors.Green.copy(alpha = 0.16f) else MusikColors.Surface1)
-                    .border(
-                        1.dp,
-                        if (pcConnected) MusikColors.Green.copy(alpha = 0.45f) else MusikColors.Stroke,
-                        RoundedCornerShape(999.dp),
+            Box {
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = MusikIcons.Settings,
+                        contentDescription = stringResource(R.string.settings_desc),
+                        tint = MusikColors.Text1,
+                        modifier = Modifier.size(21.dp),
                     )
-                    .clickable(onClick = onOpenConnect)
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (pcConnected) MusikColors.Green else MusikColors.Text3),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (pcConnected) pcName else "Connetti PC",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (pcConnected) MusikColors.Green else MusikColors.Text2,
-                )
+                }
+                if (pcConnected) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 6.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(MusikColors.Green),
+                    )
+                }
             }
 
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(2.dp))
             IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = MusikIcons.Refresh,
-                    contentDescription = "Aggiorna",
+                    contentDescription = stringResource(R.string.refresh),
                     tint = MusikColors.Text2,
                     modifier = Modifier.size(18.dp),
                 )
@@ -135,8 +128,8 @@ fun HomeScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FeedChip("Home", selected = ui.feedMode == 0, accent = accent) { onSetFeedMode(0) }
-            FeedChip("Esplora", selected = ui.feedMode == 1, accent = accent) { onSetFeedMode(1) }
+            FeedChip(stringResource(R.string.feed_home), selected = ui.feedMode == 0, accent = accent) { onSetFeedMode(0) }
+            FeedChip(stringResource(R.string.feed_explore), selected = ui.feedMode == 1, accent = accent) { onSetFeedMode(1) }
         }
 
         Spacer(Modifier.height(6.dp))
@@ -145,7 +138,7 @@ fun HomeScreen(
             ui.engineError != null -> {
                 CenterMessage(
                     text = ui.engineError,
-                    buttonLabel = "Riprova",
+                    buttonLabel = stringResource(R.string.retry),
                     onAction = onRefresh,
                 )
             }
@@ -156,8 +149,8 @@ fun HomeScreen(
             }
             error != null && shelves.isEmpty() -> {
                 CenterMessage(
-                    text = "Impossibile caricare il feed:\n$error",
-                    buttonLabel = "Riprova",
+                    text = stringResource(R.string.home_feed_error, error),
+                    buttonLabel = stringResource(R.string.retry),
                     onAction = onRefresh,
                 )
             }

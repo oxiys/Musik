@@ -1,5 +1,8 @@
 package com.musik.app.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.musik.app.R
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -247,7 +250,7 @@ fun DynamicIslandToast(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (isLoading) "Caricamento…" else activeTrack.artistDisplay,
+                        text = if (isLoading) stringResource(R.string.loading_ellipsis) else artistLabel(activeTrack),
                         fontSize = 11.5.sp,
                         color = Color.White.copy(alpha = 0.62f),
                         maxLines = 1,
@@ -274,7 +277,7 @@ fun DynamicIslandToast(
                 ) {
                     Icon(
                         imageVector = if (isPlaying) MusikIcons.Pause else MusikIcons.Play,
-                        contentDescription = if (isPlaying) "Pausa" else "Riproduci",
+                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
                         tint = Color(0xFF0B0B0E),
                         modifier = Modifier.size(16.dp),
                     )
@@ -291,7 +294,7 @@ fun DynamicIslandToast(
                 ) {
                     Icon(
                         imageVector = MusikIcons.Next,
-                        contentDescription = "Successivo",
+                        contentDescription = stringResource(R.string.next),
                         tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )

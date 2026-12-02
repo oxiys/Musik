@@ -12,6 +12,8 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.musik.app.core.MusikNative
 import com.musik.app.data.MusikRepository
+import com.musik.app.data.SettingsStore
+import com.musik.app.data.TrackDownloader
 import com.musik.app.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,12 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
 
     val repository: MusikRepository by lazy { MusikRepository() }
 
+    val settingsStore: SettingsStore by lazy { SettingsStore(this) }
+
+    val trackDownloader: TrackDownloader by lazy {
+        TrackDownloader(this, repository, sharedHttpClient, settingsStore, repository.json)
+    }
+
     val playbackManager: PlaybackManager by lazy {
         PlaybackManager(this, repository, mainScope)
     }
@@ -76,6 +84,16 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     fun trimMemoryNow() {
         SingletonImageLoader.get(this).memoryCache?.clear()
         ioScope.launch {
+            MusikNative.trimMemoryIfReady()
+        }
+    }
+
+    fun clearImageCaches() {
+        val loader = SingletonImageLoader.get(this)
+        loader.memoryCache?.clear()
+        ioScope.launch {
+            runCatching { loader.diskCache?.clear() }
+            repository.clearStreamCache()
             MusikNative.trimMemoryIfReady()
         }
     }

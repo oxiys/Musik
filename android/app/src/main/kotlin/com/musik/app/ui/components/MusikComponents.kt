@@ -1,5 +1,9 @@
 package com.musik.app.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.musik.app.R
+
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -7,7 +11,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,11 +40,16 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,7 +72,16 @@ import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.Track
 import com.musik.app.data.formatDurationSec
 import com.musik.app.ui.theme.MusikColors
+import kotlinx.coroutines.delay
 import kotlin.math.abs
+
+fun Modifier.slowMarquee(): Modifier = basicMarquee(
+    iterations = Int.MAX_VALUE,
+    initialDelayMillis = 1200,
+    repeatDelayMillis = 1800,
+    spacing = MarqueeSpacing(36.dp),
+    velocity = 24.dp,
+)
 
 /**
  * Low-RAM right-sized AsyncImage: explicitly tells Coil the exact pixel target so bitmaps
@@ -137,13 +159,19 @@ fun MediaCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = item.subtitle,
+            text = if (item.isArtist && item.subtitle.isBlank()) stringResource(R.string.artist_label) else item.subtitle,
             style = MaterialTheme.typography.labelSmall,
             color = MusikColors.Text2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+@Composable
+fun artistLabel(track: Track): String {
+    val joined = track.artists.joinToString(", ") { it.name }.trim()
+    return if (joined.isBlank()) stringResource(R.string.unknown_artist) else joined
 }
 
 @Composable
@@ -154,6 +182,9 @@ fun TrackRowItem(
     onPlay: () -> Unit,
     onToggleLike: () -> Unit,
     onRadio: (() -> Unit)? = null,
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
+    onToggleDownload: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -187,11 +218,12 @@ fun TrackRowItem(
                 ),
                 color = if (isPlaying) accent else MusikColors.Text1,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.slowMarquee(),
             )
             Spacer(Modifier.height(2.dp))
+            val artistText = artistLabel(track)
             val sub = buildString {
-                append(track.artistDisplay)
+                append(artistText)
                 if (track.durationS > 0) {
                     append(" · ")
                     append(formatDurationSec(track.durationS))
@@ -205,10 +237,30 @@ fun TrackRowItem(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (onToggleDownload != null) {
+            IconButton(onClick = onToggleDownload, modifier = Modifier.size(34.dp)) {
+                if (isDownloading) {
+                    CircularProgressIndicator(
+                        color = accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isDownloaded) MusikIcons.Check else MusikIcons.Download,
+                        contentDescription = stringResource(
+                            if (isDownloaded) R.string.downloaded else R.string.download,
+                        ),
+                        tint = if (isDownloaded) MusikColors.Green else MusikColors.Text3,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
         IconButton(onClick = onToggleLike, modifier = Modifier.size(38.dp)) {
             Icon(
                 imageVector = if (isLiked) MusikIcons.HeartFilled else MusikIcons.HeartOutline,
-                contentDescription = "Mi piace",
+                contentDescription = stringResource(R.string.like),
                 tint = if (isLiked) accent else MusikColors.Text2,
                 modifier = Modifier.size(19.dp),
             )
@@ -217,9 +269,110 @@ fun TrackRowItem(
             IconButton(onClick = onRadio, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = MusikIcons.Radio,
-                    contentDescription = "Avvia radio",
+                    contentDescription = stringResource(R.string.start_radio),
                     tint = MusikColors.Text3,
                     modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Wraps [TrackRowItem] in a smooth right-swipe (`StartToEnd`) dismiss gesture to remove
+ * songs from Recent History or Local Playlists without interfering with vertical scroll.
+ */
+@Composable
+fun SwipeToDeleteTrackRow(
+    track: Track,
+    isPlaying: Boolean,
+    isLiked: Boolean,
+    onPlay: () -> Unit,
+    onToggleLike: () -> Unit,
+    onRemove: () -> Unit,
+    onRadio: (() -> Unit)? = null,
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
+    onToggleDownload: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    var collapsing by remember(track.id) { mutableStateOf(false) }
+    val dismissState = rememberSwipeToDismissBoxState(
+        positionalThreshold = { totalDistance -> totalDistance * 0.40f },
+    )
+
+    // Wait until horizontal slide settles completely (`settledValue`) before collapsing vertically,
+    // so the card slides smoothly all the way across instead of snapping away mid-swipe.
+    LaunchedEffect(dismissState.settledValue) {
+        if (dismissState.settledValue == SwipeToDismissBoxValue.StartToEnd && !collapsing) {
+            collapsing = true
+            delay(220L)
+            onRemove()
+        }
+    }
+
+    val iconScale by animateFloatAsState(
+        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) 1.14f else 0.86f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "trashScale",
+    )
+
+    AnimatedVisibility(
+        visible = !collapsing,
+        modifier = modifier,
+        exit = shrinkVertically(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(animationSpec = tween(durationMillis = 160)),
+    ) {
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = true,
+            enableDismissFromEndToStart = false,
+            backgroundContent = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MusikColors.Danger.copy(alpha = 0.88f))
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = MusikIcons.Trash,
+                        contentDescription = stringResource(R.string.delete),
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer(scaleX = iconScale, scaleY = iconScale),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.delete),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                }
+            },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MusikColors.BgBase),
+            ) {
+                TrackRowItem(
+                    track = track,
+                    isPlaying = isPlaying,
+                    isLiked = isLiked,
+                    onPlay = onPlay,
+                    onToggleLike = onToggleLike,
+                    onRadio = onRadio,
+                    isDownloaded = isDownloaded,
+                    isDownloading = isDownloading,
+                    onToggleDownload = onToggleDownload,
                 )
             }
         }
@@ -377,10 +530,10 @@ fun FloatingMiniPlayer(
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                     color = MusikColors.Text1,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.slowMarquee(),
                 )
                 Text(
-                    text = track.artistDisplay,
+                    text = artistLabel(track),
                     style = MaterialTheme.typography.labelSmall,
                     color = MusikColors.Text2,
                     maxLines = 1,
@@ -397,7 +550,7 @@ fun FloatingMiniPlayer(
                 } else {
                     Icon(
                         imageVector = if (isPlaying) MusikIcons.Pause else MusikIcons.Play,
-                        contentDescription = if (isPlaying) "Pausa" else "Riproduci",
+                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
                         tint = MusikColors.Text1,
                         modifier = Modifier.size(22.dp),
                     )
@@ -406,7 +559,7 @@ fun FloatingMiniPlayer(
             IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
                 Icon(
                     imageVector = MusikIcons.Next,
-                    contentDescription = "Successivo",
+                    contentDescription = stringResource(R.string.next),
                     tint = MusikColors.Text2,
                     modifier = Modifier.size(20.dp),
                 )

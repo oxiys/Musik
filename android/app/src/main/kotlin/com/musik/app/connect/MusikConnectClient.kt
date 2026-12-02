@@ -2,6 +2,7 @@ package com.musik.app.connect
 
 import android.content.Context
 import android.net.Uri
+import com.musik.app.R
 import com.musik.app.data.RemoteState
 import com.musik.app.data.Track
 import com.musik.app.data.WsServerMessage
@@ -49,7 +50,8 @@ class MusikConnectClient(
     private val httpClient: OkHttpClient,
     private val json: Json,
 ) {
-    private val prefs = context.getSharedPreferences("musik_connect", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("musik_connect", Context.MODE_PRIVATE)
     private var ws: WebSocket? = null
 
     private val _state = MutableStateFlow(
@@ -77,7 +79,7 @@ class MusikConnectClient(
         val port = if (uri.port > 0) uri.port else 47123
         val token = uri.getQueryParameter("token").orEmpty()
         if (token.isBlank()) {
-            _state.update { it.copy(status = ConnectStatus.ERROR, errorMessage = "Link QR senza token valido") }
+            _state.update { it.copy(status = ConnectStatus.ERROR, errorMessage = appContext.getString(R.string.invalid_qr_token)) }
             return false
         }
         connect(host, port, token)
@@ -130,7 +132,7 @@ class MusikConnectClient(
                             _state.update {
                                 it.copy(
                                     status = ConnectStatus.AUTH_REVOKED,
-                                    errorMessage = "Token revocato dal PC: scansiona il nuovo QR",
+                                    errorMessage = appContext.getString(R.string.pc_token_revoked),
                                 )
                             }
                             webSocket.close(1000, "revoked")

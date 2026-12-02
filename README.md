@@ -4,12 +4,12 @@
 
 # Musik
 
-**A lightweight, native, anonymous YouTube Music desktop client for Windows 11 — with a floating Dynamic Island and Wi-Fi smartphone remote.**
+**A lightweight, native, anonymous YouTube Music client for Windows 11 and Android — with a floating Dynamic Island, offline downloads, and Wi-Fi remote control.**
 
 [![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![UI](https://img.shields.io/badge/UI-Slint%201.19-2b74ff?style=flat-square)](https://slint.dev/)
-[![Audio](https://img.shields.io/badge/Audio-libmpv%20WASAPI-fa2d48?style=flat-square)](https://mpv.io/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2011-0078d4?style=flat-square&logo=windows11&logoColor=white)](#)
+[![UI](https://img.shields.io/badge/UI-Slint%201.19%20%2B%20Compose-2b74ff?style=flat-square)](https://slint.dev/)
+[![Audio](https://img.shields.io/badge/Audio-libmpv%20%2B%20Media3-fa2d48?style=flat-square)](https://mpv.io/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20%7C%20Android%208%2B-0078d4?style=flat-square)](#)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--only-crimson?style=flat-square)](LICENSE)
 
 </div>
@@ -20,7 +20,7 @@
 
 **Musik** is a fast, privacy-first desktop client for YouTube Music built from the ground up in **Rust** and **Slint** — no Electron, no Chromium, no Google login required.
 
-It blends an **Apple Music / macOS Sequoia-inspired interface** (bundled **Inter** typography, DWM Mica material, OKLCH cover-reactive accents, and MP3-style active magnification in the sidebar and karaoke lyrics) with native **libmpv** WASAPI playback, a local **SQLite** library, a morphing **Dynamic Island** mini-player, and **Musik Connect** — a zero-cloud PWA remote control for Android & iOS over local Wi-Fi.
+It blends an **Apple Music / macOS Sequoia-inspired interface** (bundled **Inter** typography, DWM Mica material, OKLCH cover-reactive accents, and MP3-style active magnification in the sidebar and karaoke lyrics) with native **libmpv** WASAPI playback on Windows, a native **Kotlin + Jetpack Compose + Media3** Android app powered by the exact same Rust engine (`libmusik_core.so`), a local **SQLite** library, a morphing **Dynamic Island** mini-player, and **Musik Connect** — a zero-cloud LAN remote & handoff companion.
 
 ---
 
@@ -40,9 +40,16 @@ It blends an **Apple Music / macOS Sequoia-inspired interface** (bundled **Inter
 - Automatically fetches line-synced lyrics from **YouTube Music (LyricFind / Musixmatch)**, **SimpMusic**, **BetterLyrics (Apple Music TTML)**, **LRCLIB**, and manual YouTube timed captions.
 - Smooth telescopic magnification on the active lyric line with automatic centering, click-to-seek, Focus Karaoke mode, and live `±100 ms` timing offset calibration.
 
-### Musik Connect — Smartphone Remote (LAN PWA)
+### Musik Connect — Smartphone Remote & 2-Way Handoff
 - Built-in local HTTP + WebSocket server (`axum`) paired via an in-app **QR code** protected by a 128-bit revocable token — works entirely over your local Wi-Fi with zero cloud relay.
-- Installable as a fullscreen **PWA** on Android/Chrome or iOS/Safari to control playback, volume, seek, search, albums/playlists, queue, synced karaoke lyrics, PC library, equalizer, and sleep timer from your phone.
+- Works both via the native **Android Connect** tab and as an installable **PWA** on Android/Chrome or iOS/Safari to control playback, volume, seek, search, albums/playlists, queue, synced karaoke lyrics, PC library, equalizer, sleep timer, and two-way phone ↔ PC playback handoff.
+
+### Native Android Client (`arm64-v8a`)
+- **Shared Rust core via JNI (`libmusik_core.so`)**: zero-account YouTube Music catalog, live Spotify-style instant search suggestions with inline completion, automatic artist/duration enrichment, and multi-provider synced karaoke lyrics.
+- **Bento Library & Gesture Polish**: pure Bento hub (*Favorites*, *Most Played*, *Recent*, *New Playlist*, *Downloaded*, plus local playlists below), smooth horizontal swipe-to-delete animations on Recent & Playlists, scrolling marquee track titles, and toast-free actions.
+- **Offline Downloads & Custom Folder**: download tracks directly from any row or the Now Playing sheet to a user-selected SAF directory or `Music/Musik` (`MediaStore`), with automatic offline playback when cached on disk.
+- **In-App Settings & Auto Localization**: top-right Settings screen (audio quality *High* / *Data saver*, audio-only radio, sleep timer, global lyrics latency offset, cache cleanup, Dynamic Island overlay status) and automatic system language adaptation (`EN` / `IT`).
+- **Background Dynamic Island**: floating overlay pill (`SYSTEM_ALERT_WINDOW`) that peeks only outside the app on background transitions or track changes, with zero idle background polling.
 
 ### Engineered for Ultra-Low RAM
 - Runs on Slint's software renderer with right-sized decoded artwork, a **6 MB** RAM LRU image cache backed by a 200 MB SSD disk cache, a `4 MiB` audio-only `libmpv` demuxer buffer, and a `2 MB` SQLite page cache.
@@ -115,6 +122,9 @@ Compiles the shared Rust engine (`libmusik_core.so`, 16 KB page-aligned) and bui
 
 # Build and install directly onto a USB-connected Android phone via adb
 .\scripts\package-android.ps1 -Install
+
+# Optional (recommended on Android 15+ devices with Private Space): install strictly to primary user 0
+adb install --user 0 -r dist\Musik-Android\Musik-arm64.apk
 ```
 
 ### 5. Format, Lint & Test

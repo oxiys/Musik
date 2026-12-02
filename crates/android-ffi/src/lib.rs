@@ -57,7 +57,7 @@ impl MusikAndroidEngine {
     /// - 1 Tokio worker thread (no multi-core thread pool overhead)
     /// - SQLite WAL with 2 MB page cache + `PRAGMA shrink_memory`
     /// - Local loopback RangeProxy so ExoPlayer streams YouTube audio reliably without 403s
-    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, String> {
+    pub fn open(data_dir: impl AsRef<Path>, lang: &str) -> Result<Self, String> {
         let root = data_dir.as_ref().to_path_buf();
         let db_dir = root.join("data");
         let rp_dir = root.join("rustypipe");
@@ -85,12 +85,13 @@ impl MusikAndroidEngine {
             .map_err(|e| format!("HTTP client init failed: {e}"))?;
 
         let settings = rt.block_on(store.load_settings()).unwrap_or_default();
-        let yt = YtClient::new(
+        let yt = YtClient::new_with_language(
             http.clone(),
             rp_dir,
             settings.visitor_data.clone(),
             PathBuf::new(),
             None,
+            lang,
         )
         .map_err(|e| format!("YouTube client init failed: {e}"))?;
 
@@ -315,7 +316,10 @@ impl MusikAndroidEngine {
                 ok_json(self.resolve_lyrics(&mut track).await)
             }
             "liked_list" => match self.store.list_liked().await {
-                Ok(tracks) => ok_json(tracks),
+                Ok(mut tracks) => {
+                    self.heal_and_persist_tracks(&mut tracks, 30).await;
+                    ok_json(tracks)
+                }
                 Err(e) => err_json(e.to_string()),
             },
             "toggle_like" => {
@@ -341,19 +345,43 @@ impl MusikAndroidEngine {
             }
             "recent_list" => match self.store.list_recent(60).await {
                 Ok(mut tracks) => {
-                    let mut healed = 0usize;
-                    for tr in &mut tracks {
-                        if (!tr.has_valid_artist() || tr.duration_s == 0) && healed < 5 {
-                            healed += 1;
-                            if self.enrich_track_metadata(tr).await {
-                                let _ = self.store.upsert_track(tr.clone()).await;
-                            }
-                        }
-                    }
+                    self.heal_and_persist_tracks(&mut tracks, 30).await;
                     ok_json(tracks)
                 }
                 Err(e) => err_json(e.to_string()),
             },
+            "most_played_list" => match self.store.list_most_played(50).await {
+                Ok(mut tracks) => {
+                    self.heal_and_persist_tracks(&mut tracks, 30).await;
+                    ok_json(tracks)
+                }
+                Err(e) => err_json(e.to_string()),
+            },
+            "remove_recent_track" => {
+                let id = args.get("track_id").and_then(Value::as_str).unwrap_or("");
+                if id.is_empty() {
+                    return err_json("Missing track_id");
+                }
+                match self.store.remove_recent_track(TrackId::new(id)).await {
+                    Ok(()) => ok_json(true),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "track_details" => {
+                let id = args.get("track_id").and_then(Value::as_str).unwrap_or("");
+                if id.is_empty() {
+                    return err_json("Missing track_id");
+                }
+                match self.yt.track_details_and_lyrics_id(&TrackId::new(id)).await {
+                    Ok((track, _)) => {
+                        if track.has_valid_artist() || track.duration_s > 0 {
+                            let _ = self.store.upsert_track(track.clone()).await;
+                        }
+                        ok_json(track)
+                    }
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
             "record_play" => {
                 #[derive(Deserialize)]
                 struct Args {
@@ -402,9 +430,28 @@ impl MusikAndroidEngine {
                     return err_json("Missing playlist id");
                 };
                 match self.store.get_playlist_tracks(id).await {
-                    Ok((playlist, tracks)) => {
+                    Ok((playlist, mut tracks)) => {
+                        self.heal_and_persist_tracks(&mut tracks, 30).await;
                         ok_json(json!({ "playlist": playlist, "tracks": tracks }))
                     }
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "playlist_remove_track" => {
+                #[derive(Deserialize)]
+                struct Args {
+                    playlist_id: i64,
+                    pos: usize,
+                }
+                let Ok(a) = serde_json::from_value::<Args>(args) else {
+                    return err_json("Missing playlist_id or pos");
+                };
+                match self
+                    .store
+                    .remove_track_from_playlist(a.playlist_id, a.pos)
+                    .await
+                {
+                    Ok(()) => ok_json(true),
                     Err(e) => err_json(e.to_string()),
                 }
             }
@@ -446,6 +493,10 @@ impl MusikAndroidEngine {
                 purge_native_heap();
                 ok_json(true)
             }
+            "clear_stream_cache" => match self.store.clear_stream_cache().await {
+                Ok(()) => ok_json(true),
+                Err(e) => err_json(e.to_string()),
+            },
             _ => err_json(format!("Unknown method: {method}")),
         }
     }
@@ -552,6 +603,13 @@ impl MusikAndroidEngine {
         final_model
     }
 
+    async fn heal_and_persist_tracks(&self, tracks: &mut [Track], max_heal: usize) {
+        let updated = self.yt.enrich_missing_tracks(tracks, max_heal).await;
+        for idx in updated {
+            let _ = self.store.upsert_track(tracks[idx].clone()).await;
+        }
+    }
+
     async fn enrich_track_metadata(&self, track: &mut Track) -> bool {
         if track.has_valid_artist() && track.duration_s > 0 {
             return false;
@@ -559,24 +617,7 @@ impl MusikAndroidEngine {
         let Ok((detailed, _)) = self.yt.track_details_and_lyrics_id(&track.id).await else {
             return false;
         };
-        let mut changed = false;
-        if !track.has_valid_artist() && detailed.has_valid_artist() {
-            track.artists = detailed.artists;
-            changed = true;
-        }
-        if track.duration_s == 0 && detailed.duration_s > 0 {
-            track.duration_s = detailed.duration_s;
-            changed = true;
-        }
-        if track.album.is_none() && detailed.album.is_some() {
-            track.album = detailed.album;
-            changed = true;
-        }
-        if track.thumb.trim().is_empty() && !detailed.thumb.trim().is_empty() {
-            track.thumb = detailed.thumb;
-            changed = true;
-        }
-        changed
+        glassmusic_yt::merge_track_details(track, detailed)
     }
 }
 
@@ -610,11 +651,11 @@ fn purge_native_heap() {
     }
 }
 
-pub fn init_global_engine(data_dir: &str) -> String {
+pub fn init_global_engine(data_dir: &str, lang: &str) -> String {
     if ENGINE.get().is_some() {
         return ok_json(true);
     }
-    match MusikAndroidEngine::open(data_dir) {
+    match MusikAndroidEngine::open(data_dir, lang) {
         Ok(engine) => {
             let _ = ENGINE.set(Arc::new(engine));
             ok_json(true)
@@ -646,12 +687,14 @@ mod jni_bridge {
         _class: JClass<'local>,
         context: JObject<'local>,
         data_dir: JString<'local>,
+        lang: JString<'local>,
     ) -> jstring {
         let outcome = unowned_env.with_env(|env| -> jni::errors::Result<jstring> {
             // Initialize Android system TLS certificate verifier once before any reqwest/RustyPipe call
             let _ = rustls_platform_verifier::android::init_with_env(env, context);
             let dir = data_dir.to_string();
-            let resp = init_global_engine(&dir);
+            let language = lang.to_string();
+            let resp = init_global_engine(&dir, &language);
             Ok(env.new_string(resp)?.into_raw())
         });
         match outcome.into_outcome() {

@@ -1,19 +1,25 @@
 package com.musik.app.ui
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.musik.app.MusikApplication
+import com.musik.app.R
 import com.musik.app.connect.ConnectUiState
 import com.musik.app.connect.MusikConnectClient
 import com.musik.app.core.MusikNative
 import com.musik.app.data.AlbumDetail
+import com.musik.app.data.AppSettingsUi
 import com.musik.app.data.ArtistDetail
+import com.musik.app.data.DownloadedTrack
 import com.musik.app.data.LocalPlaylist
 import com.musik.app.data.MusikRepository
 import com.musik.app.data.PlaylistDetail
 import com.musik.app.data.SavedCollection
 import com.musik.app.data.SearchResultsUi
+import com.musik.app.data.SettingsStore
 import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.ShelfUi
 import com.musik.app.data.Track
@@ -52,6 +58,7 @@ data class MusikUiState(
     val engineReady: Boolean = false,
     val engineError: String? = null,
     val nowPlayingOpen: Boolean = false,
+    val settingsOpen: Boolean = false,
     val toast: String? = null,
 
     // Home & Explore
@@ -78,6 +85,7 @@ data class MusikUiState(
     val likedTracks: List<Track> = emptyList(),
     val likedIds: Set<String> = emptySet(),
     val recentTracks: List<Track> = emptyList(),
+    val mostPlayedTracks: List<Track> = emptyList(),
     val localPlaylists: List<LocalPlaylist> = emptyList(),
     val savedCollections: List<SavedCollection> = emptyList(),
 
@@ -90,6 +98,9 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = app.repository
     private val playback = app.playbackManager
     val connect = MusikConnectClient(app, app.sharedHttpClient, repo.json)
+    val settingsState: StateFlow<AppSettingsUi> = app.settingsStore.state
+    val downloadsState: StateFlow<Map<String, DownloadedTrack>> = app.trackDownloader.downloads
+    val downloadingIds: StateFlow<Set<String>> = app.trackDownloader.downloadingIds
 
     private val _ui = MutableStateFlow(MusikUiState())
     val ui: StateFlow<MusikUiState> = _ui.asStateFlow()
@@ -112,6 +123,9 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
                     repo.recentTracks().onSuccess { tracks ->
                         _ui.update { it.copy(recentTracks = tracks) }
                     }
+                    repo.mostPlayedTracks().onSuccess { tracks ->
+                        _ui.update { it.copy(mostPlayedTracks = tracks) }
+                    }
                 }
             }
         }
@@ -131,7 +145,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             engineReady = false,
                             homeLoading = false,
-                            engineError = err.message ?: "Errore avvio motore Musik",
+                            engineError = err.message ?: app.getString(R.string.engine_init_error),
                         )
                     }
                 }
@@ -139,7 +153,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: String) {
-        _ui.update { it.copy(activeTab = tab, detail = DetailUiState()) }
+        _ui.update { it.copy(activeTab = tab, detail = DetailUiState(), settingsOpen = false) }
         when (tab) {
             "library" -> refreshLibrary()
             "search" -> {
@@ -321,6 +335,9 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
             repo.recentTracks().onSuccess { tracks ->
                 _ui.update { it.copy(recentTracks = tracks) }
             }
+            repo.mostPlayedTracks().onSuccess { tracks ->
+                _ui.update { it.copy(mostPlayedTracks = tracks) }
+            }
         }
     }
 
@@ -346,6 +363,9 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
             }
             repo.recentTracks().onSuccess { tracks ->
                 _ui.update { it.copy(recentTracks = tracks) }
+            }
+            repo.mostPlayedTracks().onSuccess { tracks ->
+                _ui.update { it.copy(mostPlayedTracks = tracks) }
             }
             repo.localPlaylists().onSuccess { pls ->
                 _ui.update { it.copy(localPlaylists = pls) }
@@ -437,7 +457,6 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update {
                     it.copy(
                         likedIds = res.likedIds.toSet(),
-                        toast = if (res.liked) "Aggiunto ai Mi piace" else "Rimosso dai Mi piace",
                     )
                 }
                 refreshLibrary()
@@ -447,8 +466,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createPlaylist(name: String) {
         viewModelScope.launch {
-            repo.createPlaylist(name).onSuccess { pl ->
-                showToast("Playlist «${pl.name}» creata")
+            repo.createPlaylist(name).onSuccess {
                 refreshLibrary()
             }
         }
@@ -457,10 +475,63 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePlaylist(id: Long) {
         viewModelScope.launch {
             repo.deletePlaylist(id).onSuccess {
-                showToast("Playlist eliminata")
                 closeDetail()
                 refreshLibrary()
             }
+        }
+    }
+
+    fun removeRecentTrack(track: Track) {
+        val beforeRecent = _ui.value.recentTracks
+        val beforeMost = _ui.value.mostPlayedTracks
+        _ui.update {
+            it.copy(
+                recentTracks = beforeRecent.filterNot { tr -> tr.id == track.id },
+                mostPlayedTracks = beforeMost.filterNot { tr -> tr.id == track.id },
+            )
+        }
+        viewModelScope.launch {
+            repo.removeRecentTrack(track.id)
+                .onFailure {
+                    _ui.update {
+                        it.copy(
+                            recentTracks = beforeRecent,
+                            mostPlayedTracks = beforeMost,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun removeTrackFromLocalPlaylist(pos: Int) {
+        val detail = _ui.value.detail
+        val dest = detail.destination as? DetailDestination.LocalPlaylistDest ?: return
+        val beforeTracks = detail.localTracks
+        if (pos !in beforeTracks.indices) return
+        val afterTracks = beforeTracks.toMutableList().apply { removeAt(pos) }
+        _ui.update {
+            it.copy(
+                detail = it.detail.copy(
+                    localTracks = afterTracks,
+                    localPlaylist = it.detail.localPlaylist?.copy(trackCount = afterTracks.size),
+                ),
+            )
+        }
+        viewModelScope.launch {
+            repo.removeTrackFromPlaylist(dest.id, pos)
+                .onSuccess {
+                    refreshLibrary()
+                }
+                .onFailure {
+                    _ui.update {
+                        it.copy(
+                            detail = it.detail.copy(
+                                localTracks = beforeTracks,
+                                localPlaylist = it.detail.localPlaylist?.copy(trackCount = beforeTracks.size),
+                            ),
+                        )
+                    }
+                }
         }
     }
 
@@ -488,7 +559,6 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update {
                     it.copy(
                         detail = it.detail.copy(saved = saved),
-                        toast = if (saved) "Salvato in Libreria" else "Rimosso dalla Libreria",
                     )
                 }
                 refreshLibrary()
@@ -501,12 +571,11 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     fun handoffPhoneToPc() {
         val cur = playbackState.value.currentTrack ?: return
         if (!connectState.value.isConnected) {
-            showToast("Collega prima il PC nella scheda Connect")
+            selectTab("connect")
             return
         }
         playback.pause()
         connect.handoffTrackToPc(cur)
-        showToast("Inviato a ${connectState.value.remote.deviceName}")
     }
 
     fun handoffPcToPhone() {
@@ -515,7 +584,49 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
         connect.pause()
         playSingleWithRadio(remoteTrack.toDomainTrack(), startPosMs = remote.posMs)
         _ui.update { it.copy(nowPlayingOpen = true) }
-        showToast("Ascolto trasferito sul telefono")
+    }
+
+    fun openSettings(open: Boolean) {
+        _ui.update { it.copy(settingsOpen = open) }
+    }
+
+    fun setDataSaver(enabled: Boolean) {
+        app.settingsStore.setDataSaver(enabled)
+    }
+
+    fun setAudioOnlyRadio(enabled: Boolean) {
+        playback.setAudioOnlyRadio(enabled)
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        playback.setSleepTimer(minutes)
+    }
+
+    fun setDownloadFolder(uri: Uri) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, flags)
+        }
+        val label = SettingsStore.formatTreeLabel(uri)
+        app.settingsStore.setDownloadTreeUri(uri.toString(), label)
+    }
+
+    fun resetDownloadFolder() {
+        app.settingsStore.setDownloadTreeUri(null, "")
+    }
+
+    fun clearCaches() {
+        app.clearImageCaches()
+    }
+
+    fun toggleDownload(track: Track) {
+        viewModelScope.launch {
+            if (app.trackDownloader.downloads.value.containsKey(track.id)) {
+                app.trackDownloader.removeDownload(track.id)
+            } else {
+                app.trackDownloader.downloadTrack(track)
+            }
+        }
     }
 
     fun showToast(msg: String) {

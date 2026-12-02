@@ -1,5 +1,7 @@
 package com.musik.app.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,16 +39,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.musik.app.R
+import com.musik.app.data.DownloadedTrack
 import com.musik.app.data.Track
-import com.musik.app.data.resizeGoogleThumb
 import com.musik.app.ui.DetailDestination
 import com.musik.app.ui.MusikUiState
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
+import com.musik.app.ui.components.SwipeToDeleteTrackRow
 import com.musik.app.ui.components.TrackRowItem
 import com.musik.app.ui.theme.MusikColors
 
@@ -53,90 +66,245 @@ import com.musik.app.ui.theme.MusikColors
 fun LibraryScreen(
     ui: MusikUiState,
     currentTrackId: String?,
+    downloads: Map<String, DownloadedTrack> = emptyMap(),
+    downloadedIds: Set<String> = emptySet(),
+    downloadingIds: Set<String> = emptySet(),
     onPlayTracks: (List<Track>, Int, Boolean) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onToggleDownload: (Track) -> Unit = {},
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
+    onRemoveRecent: (Track) -> Unit,
     onOpenDetail: (DetailDestination) -> Unit,
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    var subTab by remember { mutableIntStateOf(0) } // 0 = Mi piace, 1 = Recenti, 2 = Playlist, 3 = Salvati
+    // 0 = Pure Bento hub, 1 = Favorites, 2 = Most Played, 3 = Recent, 4 = Downloaded
+    var subTab by remember { mutableIntStateOf(0) }
     var createDialogOpen by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    val downloadedTracks = remember(downloads) {
+        downloads.values
+            .sortedByDescending { it.downloadedAtMs }
+            .map { it.track }
+    }
+
+    BackHandler(enabled = subTab != 0) {
+        subTab = 0
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (subTab == 0) {
             Text(
-                text = "Libreria",
+                text = stringResource(R.string.library_title),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                 color = MusikColors.Text1,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
-            IconButton(
-                onClick = { createDialogOpen = true },
+        } else {
+            val subTitle = when (subTab) {
+                1 -> stringResource(R.string.favorites_title)
+                2 -> stringResource(R.string.most_played_title)
+                3 -> stringResource(R.string.recent_title)
+                else -> stringResource(R.string.downloaded)
+            }
+            Row(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MusikColors.Surface1),
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = MusikIcons.Add,
-                    contentDescription = "Nuova playlist",
-                    tint = MusikColors.Text1,
-                    modifier = Modifier.size(18.dp),
+                IconButton(onClick = { subTab = 0 }) {
+                    Icon(
+                        imageVector = MusikIcons.Back,
+                        contentDescription = stringResource(R.string.back),
+                        tint = MusikColors.Text1,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = subTitle,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MusikColors.Text1,
                 )
             }
         }
 
-        val tabs = listOf(
-            "Mi piace (${ui.likedTracks.size})",
-            "Recenti",
-            "Playlist",
-            "Salvati",
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            tabs.forEachIndexed { idx, label ->
-                val selected = subTab == idx
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) accent else MusikColors.Surface1)
-                        .border(1.dp, if (selected) accent else MusikColors.Stroke, RoundedCornerShape(999.dp))
-                        .clickable { subTab = idx }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = if (selected) Color.White else MusikColors.Text2,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-
         when (subTab) {
             0 -> {
+                val favoriteCovers = remember(ui.likedTracks) {
+                    ui.likedTracks.take(3).map { it.sizedThumb(140) }.filter { it.isNotBlank() }
+                }
+                val mostPlayedCovers = remember(ui.mostPlayedTracks) {
+                    ui.mostPlayedTracks.take(3).map { it.sizedThumb(112) }.filter { it.isNotBlank() }
+                }
+                val recentCovers = remember(ui.recentTracks) {
+                    ui.recentTracks.take(3).map { it.sizedThumb(112) }.filter { it.isNotBlank() }
+                }
+                val downloadedCovers = remember(downloadedTracks) {
+                    downloadedTracks.take(3).map { it.sizedThumb(112) }.filter { it.isNotBlank() }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = bottomPadding + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Featured Hero Card: Preferiti
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .height(108.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MusikColors.SurfaceRaised)
+                                .border(1.dp, MusikColors.Stroke, RoundedCornerShape(18.dp))
+                                .clickable { subTab = 1 }
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                        ) {
+                            Column(modifier = Modifier.align(Alignment.CenterStart)) {
+                                Text(
+                                    text = stringResource(R.string.favorites_title),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MusikColors.Text1,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.songs_count, ui.likedTracks.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MusikColors.Text2,
+                                )
+                            }
+                            FannedArtworkStack(
+                                urls = favoriteCovers,
+                                coverSize = 62.dp,
+                                emptyIcon = MusikIcons.HeartOutline,
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                            )
+                        }
+                    }
+
+                    // 2x2 Bento Grid
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LibraryBentoTile(
+                                title = stringResource(R.string.most_played_title),
+                                subtitle = stringResource(R.string.songs_count, ui.mostPlayedTracks.size),
+                                coverUrls = mostPlayedCovers,
+                                emptyIcon = MusikIcons.Library,
+                                onClick = { subTab = 2 },
+                                modifier = Modifier.weight(1f),
+                            )
+                            LibraryBentoTile(
+                                title = stringResource(R.string.recent_title),
+                                subtitle = stringResource(R.string.songs_count, ui.recentTracks.size),
+                                coverUrls = recentCovers,
+                                emptyIcon = MusikIcons.Radio,
+                                onClick = { subTab = 3 },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LibraryBentoTile(
+                                title = stringResource(R.string.new_playlist_tile),
+                                subtitle = stringResource(R.string.playlists_count, ui.localPlaylists.size),
+                                coverUrls = emptyList(),
+                                emptyIcon = MusikIcons.Add,
+                                onClick = { createDialogOpen = true },
+                                modifier = Modifier.weight(1f),
+                            )
+                            LibraryBentoTile(
+                                title = stringResource(R.string.downloaded),
+                                subtitle = stringResource(R.string.songs_count, downloadedTracks.size),
+                                coverUrls = downloadedCovers,
+                                emptyIcon = MusikIcons.Download,
+                                onClick = { subTab = 4 },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    // Local playlists list underneath Bento grid
+                    item {
+                        Text(
+                            text = stringResource(R.string.your_playlists_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MusikColors.Text1,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                        )
+                    }
+
+                    if (ui.localPlaylists.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.empty_playlists_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MusikColors.Text3,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    } else {
+                        items(ui.localPlaylists, key = { it.id }) { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MusikColors.SurfaceRaised)
+                                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(14.dp))
+                                    .clickable { onOpenDetail(DetailDestination.LocalPlaylistDest(pl.id)) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pl.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MusikColors.Text1,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.songs_count, pl.trackCount),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MusikColors.Text2,
+                                    )
+                                }
+                                IconButton(onClick = { onDeletePlaylist(pl.id) }) {
+                                    Icon(
+                                        imageVector = MusikIcons.Trash,
+                                        contentDescription = stringResource(R.string.delete),
+                                        tint = MusikColors.Danger,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
                 if (ui.likedTracks.isEmpty()) {
-                    CenterMessage("Nessun brano nei Mi piace.\nTocca il cuore su qualsiasi brano per salvarlo qui.")
+                    CenterMessage(stringResource(R.string.empty_favorites))
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -155,129 +323,101 @@ fun LibraryScreen(
                                 isLiked = true,
                                 onPlay = { onPlayTracks(ui.likedTracks, idx, false) },
                                 onToggleLike = { onToggleLike(tr) },
+                                isDownloaded = tr.id in downloadedIds,
+                                isDownloading = tr.id in downloadingIds,
+                                onToggleDownload = { onToggleDownload(tr) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
                     }
                 }
             }
-            1 -> {
-                if (ui.recentTracks.isEmpty()) {
-                    CenterMessage("Nessun ascolto recente sul telefono.")
+
+            2 -> {
+                if (ui.mostPlayedTracks.isEmpty()) {
+                    CenterMessage(stringResource(R.string.empty_most_played))
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
                     ) {
-                        itemsIndexed(ui.recentTracks, key = { i, t -> "$i-${t.id}" }) { idx, tr ->
+                        item {
+                            PlayShuffleRow(
+                                onPlay = { onPlayTracks(ui.mostPlayedTracks, 0, false) },
+                                onShuffle = { onPlayTracks(ui.mostPlayedTracks, 0, true) },
+                            )
+                        }
+                        itemsIndexed(ui.mostPlayedTracks, key = { _, t -> "most-${t.id}" }) { idx, tr ->
                             TrackRowItem(
                                 track = tr,
                                 isPlaying = tr.id == currentTrackId,
                                 isLiked = tr.id in ui.likedIds,
-                                onPlay = { onPlayTracks(ui.recentTracks, idx, false) },
+                                onPlay = { onPlayTracks(ui.mostPlayedTracks, idx, false) },
                                 onToggleLike = { onToggleLike(tr) },
+                                isDownloaded = tr.id in downloadedIds,
+                                isDownloading = tr.id in downloadingIds,
+                                onToggleDownload = { onToggleDownload(tr) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
                     }
                 }
             }
-            2 -> {
-                if (ui.localPlaylists.isEmpty()) {
-                    CenterMessage(
-                        text = "Nessuna playlist locale creata.",
-                        buttonLabel = "Crea playlist",
-                        onAction = { createDialogOpen = true },
-                    )
+
+            3 -> {
+                if (ui.recentTracks.isEmpty()) {
+                    CenterMessage(stringResource(R.string.empty_recent))
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomPadding + 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
                     ) {
-                        items(ui.localPlaylists, key = { it.id }) { pl ->
-                            Row(
+                        itemsIndexed(ui.recentTracks, key = { _, t -> "lib-recent-${t.id}" }) { idx, tr ->
+                            SwipeToDeleteTrackRow(
+                                track = tr,
+                                isPlaying = tr.id == currentTrackId,
+                                isLiked = tr.id in ui.likedIds,
+                                onPlay = { onPlayTracks(ui.recentTracks, idx, false) },
+                                onToggleLike = { onToggleLike(tr) },
+                                onRemove = { onRemoveRecent(tr) },
+                                isDownloaded = tr.id in downloadedIds,
+                                isDownloading = tr.id in downloadingIds,
+                                onToggleDownload = { onToggleDownload(tr) },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MusikColors.SurfaceRaised)
-                                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(14.dp))
-                                    .clickable { onOpenDetail(DetailDestination.LocalPlaylistDest(pl.id)) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = pl.name,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MusikColors.Text1,
-                                    )
-                                    Text(
-                                        text = "${pl.trackCount} brani",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MusikColors.Text2,
-                                    )
-                                }
-                                IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                                    Icon(
-                                        imageVector = MusikIcons.Trash,
-                                        contentDescription = "Elimina",
-                                        tint = MusikColors.Danger,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
+                                    .animateItem()
+                                    .padding(horizontal = 8.dp),
+                            )
                         }
                     }
                 }
             }
+
             else -> {
-                if (ui.savedCollections.isEmpty()) {
-                    CenterMessage("Nessun album o playlist salvata.")
+                if (downloadedTracks.isEmpty()) {
+                    CenterMessage(stringResource(R.string.empty_downloaded))
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomPadding + 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
                     ) {
-                        items(ui.savedCollections, key = { it.ytId }) { col ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MusikColors.SurfaceRaised)
-                                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        val dest = if (col.kind == "album") {
-                                            DetailDestination.Album(col.ytId)
-                                        } else {
-                                            DetailDestination.Playlist(col.ytId)
-                                        }
-                                        onOpenDetail(dest)
-                                    }
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MusikArtwork(
-                                    url = resizeGoogleThumb(col.thumb, 128),
-                                    contentDescription = col.title,
-                                    decodePx = 128,
-                                    modifier = Modifier.size(52.dp),
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = col.title,
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MusikColors.Text1,
-                                    )
-                                    Text(
-                                        text = col.subtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MusikColors.Text2,
-                                    )
-                                }
-                            }
+                        item {
+                            PlayShuffleRow(
+                                onPlay = { onPlayTracks(downloadedTracks, 0, false) },
+                                onShuffle = { onPlayTracks(downloadedTracks, 0, true) },
+                            )
+                        }
+                        itemsIndexed(downloadedTracks, key = { _, t -> "dl-${t.id}" }) { idx, tr ->
+                            TrackRowItem(
+                                track = tr,
+                                isPlaying = tr.id == currentTrackId,
+                                isLiked = tr.id in ui.likedIds,
+                                onPlay = { onPlayTracks(downloadedTracks, idx, false) },
+                                onToggleLike = { onToggleLike(tr) },
+                                isDownloaded = true,
+                                isDownloading = tr.id in downloadingIds,
+                                onToggleDownload = { onToggleDownload(tr) },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
                         }
                     }
                 }
@@ -289,12 +429,12 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { createDialogOpen = false },
             containerColor = MusikColors.SurfaceRaised,
-            title = { Text("Nuova playlist", color = MusikColors.Text1, fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.new_playlist_dialog_title), color = MusikColors.Text1, fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
-                    placeholder = { Text("Nome playlist", color = MusikColors.Text3) },
+                    placeholder = { Text(stringResource(R.string.new_playlist_hint), color = MusikColors.Text3) },
                     singleLine = true,
                 )
             },
@@ -308,15 +448,139 @@ fun LibraryScreen(
                         }
                     },
                 ) {
-                    Text("Crea", color = accent, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.create), color = accent, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { createDialogOpen = false }) {
-                    Text("Annulla", color = MusikColors.Text2)
+                    Text(stringResource(R.string.cancel), color = MusikColors.Text2)
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun LibraryBentoTile(
+    title: String,
+    subtitle: String,
+    coverUrls: List<String>,
+    emptyIcon: ImageVector,
+    dashedPlaceholder: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .height(114.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MusikColors.SurfaceRaised)
+            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+    ) {
+        FannedArtworkStack(
+            urls = coverUrls,
+            coverSize = 36.dp,
+            emptyIcon = emptyIcon,
+            dashedPlaceholder = dashedPlaceholder,
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
+        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MusikColors.Text1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MusikColors.Text2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FannedArtworkStack(
+    urls: List<String>,
+    coverSize: Dp,
+    emptyIcon: ImageVector,
+    dashedPlaceholder: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (urls.isEmpty()) {
+        if (dashedPlaceholder) {
+            Canvas(modifier = modifier.size(width = coverSize * 1.45f, height = coverSize)) {
+                val r = size.height / 2f
+                val stroke = Stroke(
+                    width = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.28f),
+                    radius = r - 2f,
+                    center = Offset(r, r),
+                    style = stroke,
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.28f),
+                    radius = r - 2f,
+                    center = Offset(size.width - r, r),
+                    style = stroke,
+                )
+            }
+        } else {
+            Box(
+                modifier = modifier
+                    .size(coverSize)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MusikColors.Surface1)
+                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = emptyIcon,
+                    contentDescription = null,
+                    tint = MusikColors.Text3,
+                    modifier = Modifier.size(coverSize * 0.45f),
+                )
+            }
+        }
+        return
+    }
+
+    val shown = urls.take(3)
+    val count = shown.size
+    val totalW = coverSize + coverSize * (0.36f * (count - 1).coerceAtLeast(0))
+    Box(
+        modifier = modifier.width(totalW).height(coverSize + 6.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        shown.forEachIndexed { idx, url ->
+            val rotationDeg = when (count) {
+                1 -> 0f
+                2 -> if (idx == 0) -6f else 5f
+                else -> (idx - 1) * 7f
+            }
+            val xOff = coverSize * (0.34f * idx)
+            MusikArtwork(
+                url = url,
+                contentDescription = null,
+                decodePx = 140,
+                shape = RoundedCornerShape(7.dp),
+                modifier = Modifier
+                    .zIndex((idx + 1).toFloat())
+                    .offset(x = xOff)
+                    .size(coverSize)
+                    .graphicsLayer(rotationZ = rotationDeg)
+                    .border(1.dp, MusikColors.BgBase.copy(alpha = 0.85f), RoundedCornerShape(7.dp)),
+            )
+        }
     }
 }
 
@@ -341,7 +605,7 @@ fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit) {
         ) {
             Icon(MusikIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Riproduci", color = Color.White, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.play), color = Color.White, fontWeight = FontWeight.Bold)
         }
         Row(
             modifier = Modifier
@@ -356,7 +620,7 @@ fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit) {
         ) {
             Icon(MusikIcons.Shuffle, contentDescription = null, tint = MusikColors.Text1, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Casuale", color = MusikColors.Text1, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.shuffle), color = MusikColors.Text1, fontWeight = FontWeight.SemiBold)
         }
     }
 }

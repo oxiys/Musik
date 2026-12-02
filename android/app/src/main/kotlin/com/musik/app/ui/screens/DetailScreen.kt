@@ -33,10 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.musik.app.R
 import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.Track
 import com.musik.app.data.resizeGoogleThumb
@@ -44,6 +46,7 @@ import com.musik.app.ui.DetailUiState
 import com.musik.app.ui.components.MediaCard
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
+import com.musik.app.ui.components.SwipeToDeleteTrackRow
 import com.musik.app.ui.components.TrackRowItem
 import com.musik.app.ui.theme.MusikColors
 
@@ -52,11 +55,15 @@ fun DetailScreen(
     detail: DetailUiState,
     likedIds: Set<String>,
     currentTrackId: String?,
+    downloadedIds: Set<String> = emptySet(),
+    downloadingIds: Set<String> = emptySet(),
     onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int, Boolean) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onToggleDownload: (Track) -> Unit = {},
     onToggleSave: () -> Unit,
     onOpenItem: (ShelfItemUi) -> Unit,
+    onRemoveLocalTrack: (Int) -> Unit,
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -79,7 +86,7 @@ fun DetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(MusikIcons.Back, contentDescription = "Indietro", tint = MusikColors.Text1)
+                Icon(MusikIcons.Back, contentDescription = stringResource(R.string.back), tint = MusikColors.Text1)
             }
             Spacer(Modifier.weight(1f))
             if (detail.album != null || detail.playlist != null) {
@@ -97,7 +104,7 @@ fun DetailScreen(
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = if (detail.saved) "Salvato" else "Salva",
+                        text = stringResource(if (detail.saved) R.string.saved else R.string.save),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (detail.saved) accent else MusikColors.Text1,
                     )
@@ -112,7 +119,7 @@ fun DetailScreen(
                 }
             }
             detail.error != null -> {
-                CenterMessage("Errore caricamento:\n${detail.error}")
+                CenterMessage(stringResource(R.string.detail_load_error, detail.error))
             }
             detail.album != null -> {
                 val al = detail.album
@@ -126,8 +133,12 @@ fun DetailScreen(
                     tracks = al.tracks,
                     likedIds = likedIds,
                     currentTrackId = currentTrackId,
+                    downloadedIds = downloadedIds,
+                    downloadingIds = downloadingIds,
                     onPlayTracks = onPlayTracks,
                     onToggleLike = onToggleLike,
+                    onToggleDownload = onToggleDownload,
+                    onRemoveTrack = null,
                     bottomPadding = bottomPadding,
                 )
             }
@@ -135,13 +146,17 @@ fun DetailScreen(
                 val pl = detail.playlist
                 CollectionTracksBody(
                     title = pl.title,
-                    subtitle = pl.author ?: "Playlist YouTube Music",
+                    subtitle = pl.author ?: stringResource(R.string.ytm_playlist_subtitle),
                     thumb = resizeGoogleThumb(pl.thumb, 320),
                     tracks = pl.tracks,
                     likedIds = likedIds,
                     currentTrackId = currentTrackId,
+                    downloadedIds = downloadedIds,
+                    downloadingIds = downloadingIds,
                     onPlayTracks = onPlayTracks,
                     onToggleLike = onToggleLike,
+                    onToggleDownload = onToggleDownload,
+                    onRemoveTrack = null,
                     bottomPadding = bottomPadding,
                 )
             }
@@ -149,13 +164,17 @@ fun DetailScreen(
                 val pl = detail.localPlaylist
                 CollectionTracksBody(
                     title = pl.name,
-                    subtitle = "Playlist locale · ${detail.localTracks.size} brani",
+                    subtitle = stringResource(R.string.local_playlist_subtitle, detail.localTracks.size),
                     thumb = detail.localTracks.firstOrNull()?.sizedThumb(320).orEmpty(),
                     tracks = detail.localTracks,
                     likedIds = likedIds,
                     currentTrackId = currentTrackId,
+                    downloadedIds = downloadedIds,
+                    downloadingIds = downloadingIds,
                     onPlayTracks = onPlayTracks,
                     onToggleLike = onToggleLike,
+                    onToggleDownload = onToggleDownload,
+                    onRemoveTrack = onRemoveLocalTrack,
                     bottomPadding = bottomPadding,
                 )
             }
@@ -198,7 +217,7 @@ fun DetailScreen(
                         }
                         item {
                             Text(
-                                text = "Brani popolari",
+                                text = stringResource(R.string.popular_tracks),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = MusikColors.Text1,
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -211,23 +230,26 @@ fun DetailScreen(
                                 isLiked = tr.id in likedIds,
                                 onPlay = { onPlayTracks(ar.topTracks, idx, false) },
                                 onToggleLike = { onToggleLike(tr) },
+                                isDownloaded = tr.id in downloadedIds,
+                                isDownloading = tr.id in downloadingIds,
+                                onToggleDownload = { onToggleDownload(tr) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
                     }
                     if (ar.albums.isNotEmpty()) {
                         item {
-                            ArtistShelf("Album", ar.albums.map { ShelfItemUi.AlbumItem(it) }, onOpenItem)
+                            ArtistShelf(stringResource(R.string.albums_section), ar.albums.map { ShelfItemUi.AlbumItem(it) }, onOpenItem)
                         }
                     }
                     if (ar.singles.isNotEmpty()) {
                         item {
-                            ArtistShelf("Singoli ed EP", ar.singles.map { ShelfItemUi.AlbumItem(it) }, onOpenItem)
+                            ArtistShelf(stringResource(R.string.singles_and_ep), ar.singles.map { ShelfItemUi.AlbumItem(it) }, onOpenItem)
                         }
                     }
                     if (ar.similarArtists.isNotEmpty()) {
                         item {
-                            ArtistShelf("Artisti simili", ar.similarArtists.map { ShelfItemUi.ArtistItem(it) }, onOpenItem)
+                            ArtistShelf(stringResource(R.string.similar_artists), ar.similarArtists.map { ShelfItemUi.ArtistItem(it) }, onOpenItem)
                         }
                     }
                 }
@@ -244,10 +266,22 @@ private fun CollectionTracksBody(
     tracks: List<Track>,
     likedIds: Set<String>,
     currentTrackId: String?,
+    downloadedIds: Set<String> = emptySet(),
+    downloadingIds: Set<String> = emptySet(),
     onPlayTracks: (List<Track>, Int, Boolean) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onToggleDownload: (Track) -> Unit = {},
+    onRemoveTrack: ((Int) -> Unit)? = null,
     bottomPadding: Dp,
 ) {
+    val occurrenceKeys = remember(tracks) {
+        val seen = mutableMapOf<String, Int>()
+        tracks.map { tr ->
+            val n = seen.getOrDefault(tr.id, 0)
+            seen[tr.id] = n + 1
+            "${tr.id}#$n"
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
@@ -289,15 +323,35 @@ private fun CollectionTracksBody(
                     onShuffle = { onPlayTracks(tracks, 0, true) },
                 )
             }
-            itemsIndexed(tracks, key = { i, t -> "$i-${t.id}" }) { idx, tr ->
-                TrackRowItem(
-                    track = tr,
-                    isPlaying = tr.id == currentTrackId,
-                    isLiked = tr.id in likedIds,
-                    onPlay = { onPlayTracks(tracks, idx, false) },
-                    onToggleLike = { onToggleLike(tr) },
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
+            itemsIndexed(tracks, key = { i, _ -> occurrenceKeys[i] }) { idx, tr ->
+                if (onRemoveTrack != null) {
+                    SwipeToDeleteTrackRow(
+                        track = tr,
+                        isPlaying = tr.id == currentTrackId,
+                        isLiked = tr.id in likedIds,
+                        onPlay = { onPlayTracks(tracks, idx, false) },
+                        onToggleLike = { onToggleLike(tr) },
+                        onRemove = { onRemoveTrack(idx) },
+                        isDownloaded = tr.id in downloadedIds,
+                        isDownloading = tr.id in downloadingIds,
+                        onToggleDownload = { onToggleDownload(tr) },
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(horizontal = 8.dp),
+                    )
+                } else {
+                    TrackRowItem(
+                        track = tr,
+                        isPlaying = tr.id == currentTrackId,
+                        isLiked = tr.id in likedIds,
+                        onPlay = { onPlayTracks(tracks, idx, false) },
+                        onToggleLike = { onToggleLike(tr) },
+                        isDownloaded = tr.id in downloadedIds,
+                        isDownloading = tr.id in downloadingIds,
+                        onToggleDownload = { onToggleDownload(tr) },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
             }
         }
     }

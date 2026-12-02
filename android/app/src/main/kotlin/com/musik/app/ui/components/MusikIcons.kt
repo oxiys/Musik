@@ -240,4 +240,41 @@ object MusikIcons {
             moveTo(19.5f, 4.5f); verticalLineTo(8.5f); horizontalLineTo(15.5f)
         }
     }
+
+    val Settings: ImageVector by lazy {
+        strokeIcon("Settings") {
+            moveTo(12f, 8.8f)
+            arcTo(3.2f, 3.2f, 0f, true, false, 12f, 15.2f)
+            arcTo(3.2f, 3.2f, 0f, true, false, 12f, 8.8f)
+            moveTo(12f, 2.8f); verticalLineTo(5.2f)
+            moveTo(12f, 18.8f); verticalLineTo(21.2f)
+            moveTo(2.8f, 12f); horizontalLineTo(5.2f)
+            moveTo(18.8f, 12f); horizontalLineTo(21.2f)
+            moveTo(5.5f, 5.5f); lineTo(7.2f, 7.2f)
+            moveTo(16.8f, 16.8f); lineTo(18.5f, 18.5f)
+            moveTo(18.5f, 5.5f); lineTo(16.8f, 7.2f)
+            moveTo(7.2f, 16.8f); lineTo(5.5f, 18.5f)
+        }
+    }
+
+    val Download: ImageVector by lazy {
+        strokeIcon("Download") {
+            moveTo(12f, 4f); verticalLineTo(15.5f)
+            moveTo(7.5f, 11.5f); lineTo(12f, 16f); lineTo(16.5f, 11.5f)
+            moveTo(5f, 19.5f); horizontalLineTo(19f)
+        }
+    }
+
+    val Check: ImageVector by lazy {
+        strokeIcon("Check", 2.2f) {
+            moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19.5f, 7.5f)
+        }
+    }
+
+    val Folder: ImageVector by lazy {
+        strokeIcon("Folder") {
+            moveTo(3.5f, 6.5f); horizontalLineTo(9.5f); lineTo(11.5f, 8.5f); horizontalLineTo(20.5f)
+            verticalLineTo(18.5f); horizontalLineTo(3.5f); close()
+        }
+    }
 }

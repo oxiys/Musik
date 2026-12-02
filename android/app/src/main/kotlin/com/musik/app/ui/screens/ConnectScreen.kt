@@ -40,11 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.musik.app.R
 import com.musik.app.connect.ConnectStatus
 import com.musik.app.connect.ConnectUiState
 import com.musik.app.connect.MusikConnectClient
@@ -84,17 +86,17 @@ fun ConnectScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Musik Connect",
+                    text = stringResource(R.string.connect_title),
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = MusikColors.Text1,
                 )
                 Text(
                     text = when (connectState.status) {
-                        ConnectStatus.CONNECTED -> "Connesso a ${connectState.remote.deviceName}"
-                        ConnectStatus.CONNECTING -> "Connessione a ${connectState.host}…"
-                        ConnectStatus.AUTH_REVOKED -> "Token scaduto"
-                        ConnectStatus.ERROR -> "Non connesso"
-                        ConnectStatus.DISCONNECTED -> "Controlla Musik su Windows via Wi-Fi"
+                        ConnectStatus.CONNECTED -> stringResource(R.string.connected_to, connectState.remote.deviceName)
+                        ConnectStatus.CONNECTING -> stringResource(R.string.connecting_to, connectState.host)
+                        ConnectStatus.AUTH_REVOKED -> stringResource(R.string.token_expired)
+                        ConnectStatus.ERROR -> stringResource(R.string.not_connected)
+                        ConnectStatus.DISCONNECTED -> stringResource(R.string.connect_subtitle)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (connectState.isConnected) MusikColors.Green else MusikColors.Text2,
@@ -109,7 +111,7 @@ fun ConnectScreen(
                         .clickable { connect.disconnect(keepSaved = true) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text("Disconnetti", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MusikColors.Danger)
+                    Text(stringResource(R.string.disconnect), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MusikColors.Danger)
                 }
             }
         }
@@ -142,13 +144,13 @@ fun ConnectScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "Collega il PC con il QR Code",
+                            text = stringResource(R.string.pair_qr_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = MusikColors.Text1,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Su Musik Windows apri Impostazioni → Musik Connect e inquadra il QR sulla stessa rete Wi-Fi.",
+                            text = stringResource(R.string.pair_qr_desc),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MusikColors.Text2,
                         )
@@ -161,7 +163,7 @@ fun ConnectScreen(
                         ) {
                             Icon(MusikIcons.QrCode, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Scansiona QR Code", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.scan_qr_button), color = Color.White, fontWeight = FontWeight.Bold)
                         }
 
                         if (connectState.hasSavedPeer) {
@@ -182,7 +184,7 @@ fun ConnectScreen(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Text(
-                                    text = "Riconnetti a ${connectState.host}:${connectState.port}",
+                                    text = stringResource(R.string.reconnect_to, connectState.host, connectState.port),
                                     color = MusikColors.Text1,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.5.sp,
@@ -207,7 +209,7 @@ fun ConnectScreen(
                             .padding(16.dp),
                     ) {
                         Text(
-                            text = "Oppure incolla il link copiato dal PC",
+                            text = stringResource(R.string.paste_link_hint),
                             style = MaterialTheme.typography.labelMedium,
                             color = MusikColors.Text2,
                         )
@@ -228,7 +230,7 @@ fun ConnectScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MusikColors.SurfaceRaised),
                         ) {
-                            Text("Connetti manualmente", color = MusikColors.Text1, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.connect_manually), color = MusikColors.Text1, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -250,7 +252,11 @@ fun ConnectScreen(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf("Telecomando", "Testi PC", "Coda (${remote.queue.size})").forEachIndexed { idx, label ->
+                listOf(
+                    stringResource(R.string.remote_tab),
+                    stringResource(R.string.pc_lyrics_tab),
+                    stringResource(R.string.pc_queue_tab, remote.queue.size),
+                ).forEachIndexed { idx, label ->
                     val selected = subTab == idx
                     Box(
                         modifier = Modifier
@@ -295,14 +301,14 @@ fun ConnectScreen(
                                     Spacer(Modifier.width(14.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = np?.title ?: "Nessun brano sul PC",
+                                            text = np?.title ?: stringResource(R.string.no_pc_track),
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                             color = MusikColors.Text1,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = np?.artist ?: "Seleziona un brano o invialo dal telefono",
+                                            text = np?.artist ?: stringResource(R.string.select_or_handoff),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MusikColors.Text2,
                                             maxLines = 1,
@@ -316,7 +322,7 @@ fun ConnectScreen(
                                     IconButton(onClick = { connect.toggleLikeCurrent() }) {
                                         Icon(
                                             imageVector = if (remote.liked) MusikIcons.HeartFilled else MusikIcons.HeartOutline,
-                                            contentDescription = "Mi piace PC",
+                                            contentDescription = stringResource(R.string.like),
                                             tint = if (remote.liked) accent else MusikColors.Text2,
                                             modifier = Modifier.size(22.dp),
                                         )
@@ -349,10 +355,10 @@ fun ConnectScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     IconButton(onClick = { connect.toggleShuffle() }) {
-                                        Icon(MusikIcons.Shuffle, contentDescription = "Casuale", tint = if (remote.shuffle) accent else MusikColors.Text2, modifier = Modifier.size(20.dp))
+                                        Icon(MusikIcons.Shuffle, contentDescription = stringResource(R.string.shuffle), tint = if (remote.shuffle) accent else MusikColors.Text2, modifier = Modifier.size(20.dp))
                                     }
                                     IconButton(onClick = { connect.previous() }) {
-                                        Icon(MusikIcons.Previous, contentDescription = "Precedente", tint = MusikColors.Text1, modifier = Modifier.size(26.dp))
+                                        Icon(MusikIcons.Previous, contentDescription = stringResource(R.string.previous), tint = MusikColors.Text1, modifier = Modifier.size(26.dp))
                                     }
                                     Box(
                                         modifier = Modifier
@@ -364,16 +370,16 @@ fun ConnectScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (remote.isPlaying) MusikIcons.Pause else MusikIcons.Play,
-                                            contentDescription = "Play/Pausa PC",
+                                            contentDescription = stringResource(if (remote.isPlaying) R.string.pause else R.string.play),
                                             tint = MusikColors.BgBase,
                                             modifier = Modifier.size(26.dp),
                                         )
                                     }
                                     IconButton(onClick = { connect.next() }) {
-                                        Icon(MusikIcons.Next, contentDescription = "Successivo", tint = MusikColors.Text1, modifier = Modifier.size(26.dp))
+                                        Icon(MusikIcons.Next, contentDescription = stringResource(R.string.next), tint = MusikColors.Text1, modifier = Modifier.size(26.dp))
                                     }
                                     IconButton(onClick = { connect.cycleRepeat() }) {
-                                        Icon(MusikIcons.Repeat, contentDescription = "Ripeti", tint = if (remote.repeat != "off") accent else MusikColors.Text2, modifier = Modifier.size(20.dp))
+                                        Icon(MusikIcons.Repeat, contentDescription = stringResource(R.string.repeat), tint = if (remote.repeat != "off") accent else MusikColors.Text2, modifier = Modifier.size(20.dp))
                                     }
                                 }
 
@@ -420,7 +426,7 @@ fun ConnectScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = "Passa l'ascolto (Handoff)",
+                                    text = stringResource(R.string.handoff_title),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MusikColors.Text1,
                                 )
@@ -432,7 +438,7 @@ fun ConnectScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = accent),
                                     ) {
-                                        Text("Ascolta qui", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(stringResource(R.string.listen_here), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     }
                                     Button(
                                         onClick = onHandoffPhoneToPc,
@@ -441,7 +447,7 @@ fun ConnectScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = MusikColors.SurfaceRaised),
                                     ) {
-                                        Text("Invia al PC", color = MusikColors.Text1, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text(stringResource(R.string.send_to_pc_btn), color = MusikColors.Text1, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     }
                                 }
                             }
@@ -466,7 +472,7 @@ fun ConnectScreen(
                             topPadding = 24.dp,
                         )
                     } else {
-                        CenterMessage("Nessun testo sincronizzato attivo sul PC")
+                        CenterMessage(stringResource(R.string.no_pc_synced_lyrics))
                     }
                 }
                 else -> {
@@ -535,16 +541,16 @@ private fun DynamicIslandOverlayCard(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Dynamic Island fuori dall'app",
+                text = stringResource(R.string.settings_island_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MusikColors.Text1,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = if (overlayGranted) {
-                    "Attiva: appare brevemente al cambio brano e scompare"
+                    stringResource(R.string.settings_island_active)
                 } else {
-                    "Consenti sovrapposizione per vederla anche su altre app"
+                    stringResource(R.string.settings_island_prompt)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (overlayGranted) MusikColors.Green else MusikColors.Text2,
@@ -563,7 +569,7 @@ private fun DynamicIslandOverlayCard(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             Text(
-                text = if (overlayGranted) "Attiva ✓" else "Abilita",
+                text = stringResource(if (overlayGranted) R.string.active_check else R.string.enable),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (overlayGranted) MusikColors.Green else accent,

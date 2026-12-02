@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
@@ -49,6 +50,7 @@ import com.musik.app.ui.screens.HomeScreen
 import com.musik.app.ui.screens.LibraryScreen
 import com.musik.app.ui.screens.NowPlayingSheet
 import com.musik.app.ui.screens.SearchScreen
+import com.musik.app.ui.screens.SettingsScreen
 import com.musik.app.ui.theme.MusikColors
 import com.musik.app.ui.theme.MusikTheme
 
@@ -60,12 +62,15 @@ class MainActivity : ComponentActivity() {
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents
         if (!contents.isNullOrBlank()) {
-            val ok = vm.connect.connectFromPairUrl(contents)
-            if (ok) {
-                vm.showToast("Connessione a Musik PC in corso…")
-            } else {
-                vm.showToast("QR non riconosciuto come link Musik Connect")
-            }
+            vm.connect.connectFromPairUrl(contents)
+        }
+    }
+
+    private val folderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            vm.setDownloadFolder(uri)
         }
     }
 
@@ -108,6 +113,10 @@ class MainActivity : ComponentActivity() {
             val ui by vm.ui.collectAsState()
             val playback by vm.playbackState.collectAsState()
             val connectState by vm.connectState.collectAsState()
+            val settings by vm.settingsState.collectAsState()
+            val downloads by vm.downloadsState.collectAsState()
+            val downloadingIds by vm.downloadingIds.collectAsState()
+            val downloadedIds = remember(downloads) { downloads.keys }
             val snackbarHost = remember { SnackbarHostState() }
 
             LaunchedEffect(ui.toast) {
@@ -124,9 +133,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = ui.nowPlayingOpen || ui.detail.destination != null) {
+            BackHandler(enabled = ui.nowPlayingOpen || ui.settingsOpen || ui.detail.destination != null) {
                 when {
                     ui.nowPlayingOpen -> vm.openNowPlaying(false)
+                    ui.settingsOpen -> vm.openSettings(false)
                     ui.detail.destination != null -> vm.closeDetail()
                 }
             }
@@ -145,18 +155,19 @@ class MainActivity : ComponentActivity() {
                         "home" -> HomeScreen(
                             ui = ui,
                             pcConnected = connectState.isConnected,
-                            pcName = connectState.remote.deviceName,
                             onSetFeedMode = vm::setFeedMode,
                             onRefresh = {
                                 if (ui.feedMode == 0) vm.refreshHome() else vm.refreshExplore()
                             },
                             onOpenItem = vm::openShelfItem,
-                            onOpenConnect = { vm.selectTab("connect") },
+                            onOpenSettings = { vm.openSettings(true) },
                             bottomPadding = bottomOverlayPad,
                         )
                         "search" -> SearchScreen(
                             ui = ui,
                             currentTrackId = playback.currentTrack?.id,
+                            downloadedIds = downloadedIds,
+                            downloadingIds = downloadingIds,
                             onQueryChange = vm::updateSearchQuery,
                             onFilterChange = vm::setSearchFilter,
                             onSubmit = { vm.submitSearch() },
@@ -166,15 +177,22 @@ class MainActivity : ComponentActivity() {
                             onOpenItem = vm::openShelfItem,
                             onPlayTrack = { vm.playSingleWithRadio(it) },
                             onToggleLike = vm::toggleLike,
+                            onToggleDownload = vm::toggleDownload,
+                            onRemoveRecent = vm::removeRecentTrack,
                             bottomPadding = bottomOverlayPad,
                         )
                         "library" -> LibraryScreen(
                             ui = ui,
                             currentTrackId = playback.currentTrack?.id,
+                            downloads = downloads,
+                            downloadedIds = downloadedIds,
+                            downloadingIds = downloadingIds,
                             onPlayTracks = vm::playTracks,
                             onToggleLike = vm::toggleLike,
+                            onToggleDownload = vm::toggleDownload,
                             onCreatePlaylist = vm::createPlaylist,
                             onDeletePlaylist = vm::deletePlaylist,
+                            onRemoveRecent = vm::removeRecentTrack,
                             onOpenDetail = vm::openDetail,
                             bottomPadding = bottomOverlayPad,
                         )
@@ -197,11 +215,41 @@ class MainActivity : ComponentActivity() {
                             detail = ui.detail,
                             likedIds = ui.likedIds,
                             currentTrackId = playback.currentTrack?.id,
+                            downloadedIds = downloadedIds,
+                            downloadingIds = downloadingIds,
                             onBack = vm::closeDetail,
                             onPlayTracks = vm::playTracks,
                             onToggleLike = vm::toggleLike,
+                            onToggleDownload = vm::toggleDownload,
                             onToggleSave = vm::toggleSaveCurrentCollection,
                             onOpenItem = vm::openShelfItem,
+                            onRemoveLocalTrack = vm::removeTrackFromLocalPlaylist,
+                            bottomPadding = bottomOverlayPad,
+                        )
+                    }
+
+                    // Settings Screen Overlay
+                    if (ui.settingsOpen) {
+                        SettingsScreen(
+                            settings = settings,
+                            downloads = downloads,
+                            lyricsOffsetMs = playback.lyricsOffsetMs,
+                            pcConnected = connectState.isConnected,
+                            pcDeviceName = connectState.remote.deviceName,
+                            overlayGranted = overlayGranted,
+                            onBack = { vm.openSettings(false) },
+                            onPickDownloadFolder = { folderPickerLauncher.launch(null) },
+                            onResetDownloadFolder = vm::resetDownloadFolder,
+                            onClearCaches = vm::clearCaches,
+                            onSetDataSaver = vm::setDataSaver,
+                            onSetAudioOnlyRadio = vm::setAudioOnlyRadio,
+                            onSetSleepTimer = vm::setSleepTimer,
+                            onAdjustLyricsOffset = vm::adjustLyricsOffset,
+                            onRequestOverlay = ::openOverlayPermissionSettings,
+                            onOpenConnect = {
+                                vm.openSettings(false)
+                                vm.selectTab("connect")
+                            },
                             bottomPadding = bottomOverlayPad,
                         )
                     }
@@ -224,10 +272,10 @@ class MainActivity : ComponentActivity() {
 
                         Mp3BottomNavBar(
                             tabs = listOf(
-                                NavTabItem("home", "Home", MusikIcons.Home),
-                                NavTabItem("search", "Cerca", MusikIcons.Search),
-                                NavTabItem("library", "Libreria", MusikIcons.Library),
-                                NavTabItem("connect", "Connect", MusikIcons.Connect, badgeDot = connectState.isConnected),
+                                NavTabItem("home", stringResource(R.string.nav_home), MusikIcons.Home),
+                                NavTabItem("search", stringResource(R.string.nav_search), MusikIcons.Search),
+                                NavTabItem("library", stringResource(R.string.nav_library), MusikIcons.Library),
+                                NavTabItem("connect", stringResource(R.string.nav_connect), MusikIcons.Connect, badgeDot = connectState.isConnected),
                             ),
                             selectedId = ui.activeTab,
                             onSelect = vm::selectTab,
@@ -243,6 +291,8 @@ class MainActivity : ComponentActivity() {
                         NowPlayingSheet(
                             playback = playback,
                             likedIds = ui.likedIds,
+                            downloadedIds = downloadedIds,
+                            downloadingIds = downloadingIds,
                             pcConnected = connectState.isConnected,
                             pcDeviceName = connectState.remote.deviceName,
                             onClose = { vm.openNowPlaying(false) },
@@ -253,6 +303,7 @@ class MainActivity : ComponentActivity() {
                             onToggleShuffle = vm::toggleShuffle,
                             onCycleRepeat = vm::cycleRepeat,
                             onToggleLike = vm::toggleLike,
+                            onToggleDownload = vm::toggleDownload,
                             onPlayQueueIndex = vm::playQueueIndex,
                             onAdjustLyricsOffset = vm::adjustLyricsOffset,
                             onHandoffToPc = vm::handoffPhoneToPc,
@@ -280,7 +331,7 @@ class MainActivity : ComponentActivity() {
     private fun launchQrScanner() {
         val opts = ScanOptions().apply {
             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            setPrompt("Inquadra il QR code di Musik Connect sul PC")
+            setPrompt(getString(R.string.scan_qr_prompt))
             setBeepEnabled(false)
             setOrientationLocked(false)
         }

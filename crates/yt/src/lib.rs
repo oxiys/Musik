@@ -6,6 +6,7 @@ pub use range_proxy::RangeProxy;
 
 use chrono::Utc;
 use format::{ordered_audio_streams, parse_url_expiry_utc};
+use futures_util::stream::{self, StreamExt};
 use glassmusic_core::{
     AlbumCard, AlbumDetail, AlbumRef, ArtistCard, ArtistDetail, ArtistRef, AudioQuality,
     ExtractSource, LyricLine, LyricsKind, LyricsModel, PlaylistCard, PlaylistDetail,
@@ -115,6 +116,18 @@ pub struct YtClient {
     visitor_data: Arc<Mutex<Option<String>>>,
     yt_dlp_path: PathBuf,
     l1_backoff: Arc<Mutex<L1BackoffState>>,
+    lang: String,
+}
+
+fn parse_rp_language(raw: &str) -> rustypipe::param::Language {
+    let base = raw
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("en")
+        .to_ascii_lowercase();
+    base.parse::<rustypipe::param::Language>()
+        .unwrap_or(rustypipe::param::Language::En)
 }
 
 impl YtClient {
@@ -123,12 +136,31 @@ impl YtClient {
         storage_dir: PathBuf,
         visitor_data: Option<String>,
         yt_dlp_path: PathBuf,
+        credentials: Option<Credentials>,
+    ) -> Result<Self, YtError> {
+        Self::new_with_language(
+            http,
+            storage_dir,
+            visitor_data,
+            yt_dlp_path,
+            credentials,
+            "it",
+        )
+    }
+
+    pub fn new_with_language(
+        http: reqwest::Client,
+        storage_dir: PathBuf,
+        visitor_data: Option<String>,
+        yt_dlp_path: PathBuf,
         _credentials: Option<Credentials>,
+        lang: &str,
     ) -> Result<Self, YtError> {
         let mut builder = RustyPipe::builder()
             .storage_dir(storage_dir)
             .no_botguard()
             .unauthenticated()
+            .lang(parse_rp_language(lang))
             .timezone_local()
             .timeout(Duration::from_secs(15));
 
@@ -145,7 +177,12 @@ impl YtClient {
             visitor_data: Arc::new(Mutex::new(visitor_data)),
             yt_dlp_path,
             l1_backoff: Arc::new(Mutex::new(L1BackoffState::default())),
+            lang: lang.trim().to_ascii_lowercase(),
         })
+    }
+
+    fn is_italian(&self) -> bool {
+        self.lang == "it" || self.lang.starts_with("it-") || self.lang.starts_with("it_")
     }
 
     fn query(&self) -> RustyPipeQuery {
@@ -525,6 +562,96 @@ impl StreamResolver for YtClient {
     }
 }
 
+/// Merges missing artist attribution, duration, album, and thumbnail from enriched metadata.
+pub fn merge_track_details(dst: &mut Track, src: Track) -> bool {
+    let mut changed = false;
+    if !dst.has_valid_artist() && src.has_valid_artist() {
+        dst.artists = src.artists;
+        changed = true;
+    }
+    if dst.duration_s == 0 && src.duration_s > 0 {
+        dst.duration_s = src.duration_s;
+        changed = true;
+    }
+    if dst.album.is_none() && src.album.is_some() {
+        dst.album = src.album;
+        changed = true;
+    }
+    if dst.thumb.trim().is_empty() && !src.thumb.trim().is_empty() {
+        dst.thumb = src.thumb;
+        changed = true;
+    }
+    changed
+}
+
+impl YtClient {
+    /// Concurrently enriches tracks missing valid artist attribution (or duration) via
+    /// YouTube Music details + `DesktopMusic` channel fallback, returning modified indices.
+    pub async fn enrich_missing_tracks(&self, tracks: &mut [Track], max_heal: usize) -> Vec<usize> {
+        let targets: Vec<(usize, TrackId)> = tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, tr)| !tr.has_valid_artist() || tr.duration_s == 0)
+            .take(max_heal)
+            .map(|(idx, tr)| (idx, tr.id.clone()))
+            .collect();
+        if targets.is_empty() {
+            return Vec::new();
+        }
+
+        let results: Vec<(usize, Option<Track>)> = stream::iter(targets)
+            .map(|(idx, id)| async move {
+                let resolved = self
+                    .track_details_and_lyrics_id(&id)
+                    .await
+                    .ok()
+                    .map(|(t, _)| t);
+                (idx, resolved)
+            })
+            .buffer_unordered(6)
+            .collect()
+            .await;
+
+        let mut modified = Vec::new();
+        for (idx, maybe_src) in results {
+            if let Some(src) = maybe_src
+                && let Some(dst) = tracks.get_mut(idx)
+                && merge_track_details(dst, src)
+            {
+                modified.push(idx);
+            }
+        }
+        modified
+    }
+
+    async fn enrich_shelf_tracks(&self, shelves: &mut [Shelf], max_heal: usize) {
+        let mut positions = Vec::new();
+        let mut flat_tracks = Vec::new();
+        for (si, shelf) in shelves.iter().enumerate() {
+            for (ii, item) in shelf.items.iter().enumerate() {
+                if let ShelfItem::Track(tr) = item
+                    && !tr.has_valid_artist()
+                {
+                    positions.push((si, ii));
+                    flat_tracks.push(tr.clone());
+                }
+            }
+        }
+        if flat_tracks.is_empty() {
+            return;
+        }
+        let updated = self.enrich_missing_tracks(&mut flat_tracks, max_heal).await;
+        for flat_idx in updated {
+            let (si, ii) = positions[flat_idx];
+            if let Some(shelf) = shelves.get_mut(si)
+                && let Some(ShelfItem::Track(dst)) = shelf.items.get_mut(ii)
+            {
+                *dst = flat_tracks[flat_idx].clone();
+            }
+        }
+    }
+}
+
 impl Catalog for YtClient {
     fn home_feed(&self) -> Pin<Box<dyn Future<Output = Result<Vec<Shelf>, YtError>> + Send + '_>> {
         Box::pin(async move {
@@ -537,10 +664,15 @@ impl Catalog for YtClient {
                 q.music_new_videos()
             );
 
+            let is_it = self.is_italian();
             if let Ok(charts) = charts_res {
                 if !charts.top_tracks.is_empty() {
                     shelves.push(Shelf {
-                        title: String::from("Brani in classifica"),
+                        title: String::from(if is_it {
+                            "Brani in classifica"
+                        } else {
+                            "Top songs"
+                        }),
                         items: charts
                             .top_tracks
                             .into_iter()
@@ -551,7 +683,7 @@ impl Catalog for YtClient {
                 }
                 if !charts.trending_tracks.is_empty() {
                     shelves.push(Shelf {
-                        title: String::from("Di tendenza"),
+                        title: String::from(if is_it { "Di tendenza" } else { "Trending" }),
                         items: charts
                             .trending_tracks
                             .into_iter()
@@ -562,7 +694,11 @@ impl Catalog for YtClient {
                 }
                 if !charts.playlists.is_empty() {
                     shelves.push(Shelf {
-                        title: String::from("Classifiche e mix"),
+                        title: String::from(if is_it {
+                            "Classifiche e mix"
+                        } else {
+                            "Charts & mixes"
+                        }),
                         items: charts
                             .playlists
                             .into_iter()
@@ -573,12 +709,16 @@ impl Catalog for YtClient {
                 }
                 if !charts.artists.is_empty() {
                     shelves.push(Shelf {
-                        title: String::from("Artisti del momento"),
+                        title: String::from(if is_it {
+                            "Artisti del momento"
+                        } else {
+                            "Top artists"
+                        }),
                         items: charts
                             .artists
                             .into_iter()
                             .take(12)
-                            .map(|a| ShelfItem::Artist(convert_artist_card(a)))
+                            .map(|a| ShelfItem::Artist(convert_artist_card(a, is_it)))
                             .collect(),
                     });
                 }
@@ -588,7 +728,11 @@ impl Catalog for YtClient {
                 && !albums.is_empty()
             {
                 shelves.push(Shelf {
-                    title: String::from("Nuove uscite"),
+                    title: String::from(if is_it {
+                        "Nuove uscite"
+                    } else {
+                        "New releases"
+                    }),
                     items: albums
                         .into_iter()
                         .take(16)
@@ -601,7 +745,7 @@ impl Catalog for YtClient {
                 && !videos.is_empty()
             {
                 shelves.push(Shelf {
-                    title: String::from("Nuovi brani"),
+                    title: String::from(if is_it { "Nuovi brani" } else { "New tracks" }),
                     items: videos
                         .into_iter()
                         .take(12)
@@ -613,6 +757,7 @@ impl Catalog for YtClient {
             if shelves.is_empty() {
                 return Err(YtError::NoPlayableStream);
             }
+            self.enrich_shelf_tracks(&mut shelves, 12).await;
             Ok(shelves)
         })
     }
@@ -678,11 +823,12 @@ impl Catalog for YtClient {
                 ..Default::default()
             };
 
+            let is_it = self.is_italian();
             match filter {
                 SearchFilter::All => {
                     let main = q.music_search_main(&query_str).await?;
                     for (idx, item) in main.items.items.into_iter().enumerate() {
-                        let shelf_item = convert_music_item(item);
+                        let shelf_item = convert_music_item(item, is_it);
                         if let Some(ref si) = shelf_item {
                             match si {
                                 ShelfItem::Track(tr) => res.tracks.push(tr.clone()),
@@ -719,7 +865,7 @@ impl Catalog for YtClient {
                         .items
                         .items
                         .into_iter()
-                        .map(convert_artist_card)
+                        .map(|a| convert_artist_card(a, is_it))
                         .collect();
                 }
                 SearchFilter::Playlists => {
@@ -730,6 +876,20 @@ impl Catalog for YtClient {
                         .into_iter()
                         .map(convert_playlist_card)
                         .collect();
+                }
+            }
+
+            if !res.tracks.is_empty() {
+                self.enrich_missing_tracks(&mut res.tracks, 8).await;
+            }
+            if let Some(ShelfItem::Track(ref mut top_tr)) = res.top_result
+                && (!top_tr.has_valid_artist() || top_tr.duration_s == 0)
+            {
+                if let Some(matched) = res.tracks.iter().find(|t| t.id == top_tr.id) {
+                    merge_track_details(top_tr, matched.clone());
+                } else if let Ok((detailed, _)) = self.track_details_and_lyrics_id(&top_tr.id).await
+                {
+                    merge_track_details(top_tr, detailed);
                 }
             }
 
@@ -744,13 +904,14 @@ impl Catalog for YtClient {
                 return Ok(SearchSuggestions::default());
             }
             let raw = self.query().music_search_suggestion(&query_str).await?;
+            let is_it = self.is_italian();
             Ok(SearchSuggestions {
                 query: query_str,
                 terms: dedup_suggestion_terms(raw.terms),
                 items: raw
                     .items
                     .into_iter()
-                    .filter_map(convert_music_item)
+                    .filter_map(|item| convert_music_item(item, is_it))
                     .collect(),
             })
         })
@@ -818,23 +979,37 @@ impl Catalog for YtClient {
                 }
             }
 
+            let fallback_artist = ArtistRef {
+                id: (!ar.id.is_empty()).then_some(ar.id.clone()),
+                name: ar.name.clone(),
+            };
+            let mut top_tracks: Vec<Track> = ar
+                .tracks
+                .into_iter()
+                .filter(|t| !t.unavailable)
+                .map(|t| {
+                    let mut tr = convert_track(t);
+                    if tr.artists.is_empty() && !fallback_artist.name.trim().is_empty() {
+                        tr.artists.push(fallback_artist.clone());
+                    }
+                    tr
+                })
+                .collect();
+            self.enrich_missing_tracks(&mut top_tracks, 6).await;
+
+            let is_it = self.is_italian();
             Ok(ArtistDetail {
                 id: ar.id,
                 name: ar.name,
                 description: ar.description.map(|r| r.to_plaintext()),
                 thumb: best_thumb(&ar.header_image),
-                top_tracks: ar
-                    .tracks
-                    .into_iter()
-                    .filter(|t| !t.unavailable)
-                    .map(convert_track)
-                    .collect(),
+                top_tracks,
                 albums,
                 singles,
                 similar_artists: ar
                     .similar_artists
                     .into_iter()
-                    .map(convert_artist_card)
+                    .map(|a| convert_artist_card(a, is_it))
                     .collect(),
             })
         })
@@ -847,13 +1022,14 @@ impl Catalog for YtClient {
         let id = id.to_owned();
         Box::pin(async move {
             let pl = self.query().music_playlist(&id).await?;
-            let tracks = pl
+            let mut tracks: Vec<Track> = pl
                 .tracks
                 .items
                 .into_iter()
                 .filter(|t| !t.unavailable)
                 .map(convert_track)
                 .collect();
+            self.enrich_missing_tracks(&mut tracks, 10).await;
             Ok(PlaylistDetail {
                 id: pl.id,
                 title: pl.name,
@@ -901,7 +1077,8 @@ impl Catalog for YtClient {
                 .filter(|t| !t.unavailable)
                 .map(convert_track)
                 .collect();
-            let filtered = filter_radio_audio_only(raw, audio_only);
+            let mut filtered = filter_radio_audio_only(raw, audio_only);
+            self.enrich_missing_tracks(&mut filtered, 8).await;
             Ok((filtered, paginator.ctoken))
         })
     }
@@ -924,7 +1101,8 @@ impl Catalog for YtClient {
                 .filter(|t| !t.unavailable)
                 .map(convert_track)
                 .collect();
-            let filtered = filter_radio_audio_only(raw, audio_only);
+            let mut filtered = filter_radio_audio_only(raw, audio_only);
+            self.enrich_missing_tracks(&mut filtered, 8).await;
             Ok((filtered, paginator.ctoken))
         })
     }
@@ -1396,11 +1574,11 @@ fn convert_album_card(a: AlbumItem) -> AlbumCard {
     }
 }
 
-fn convert_artist_card(a: ArtistItem) -> ArtistCard {
+fn convert_artist_card(a: ArtistItem, is_it: bool) -> ArtistCard {
     ArtistCard {
         id: a.id,
         name: a.name,
-        subscribers: a.subscriber_count.map(format_compact_count),
+        subscribers: a.subscriber_count.map(|n| format_compact_count(n, is_it)),
         thumb: best_thumb(&a.avatar),
     }
 }
@@ -1418,11 +1596,11 @@ fn convert_playlist_card(p: MusicPlaylistItem) -> PlaylistCard {
     }
 }
 
-fn convert_music_item(item: MusicItem) -> Option<ShelfItem> {
+fn convert_music_item(item: MusicItem, is_it: bool) -> Option<ShelfItem> {
     match item {
         MusicItem::Track(t) => Some(ShelfItem::Track(convert_track(t))),
         MusicItem::Album(a) => Some(ShelfItem::Album(convert_album_card(a))),
-        MusicItem::Artist(ar) => Some(ShelfItem::Artist(convert_artist_card(ar))),
+        MusicItem::Artist(ar) => Some(ShelfItem::Artist(convert_artist_card(ar, is_it))),
         MusicItem::Playlist(pl) => Some(ShelfItem::Playlist(convert_playlist_card(pl))),
         MusicItem::User(_) => None,
     }
@@ -1444,13 +1622,14 @@ fn dedup_suggestion_terms(raw: Vec<String>) -> Vec<String> {
     out
 }
 
-fn format_compact_count(n: u64) -> String {
+fn format_compact_count(n: u64, is_it: bool) -> String {
+    let label = if is_it { "iscritti" } else { "subscribers" };
     if n >= 1_000_000 {
-        format!("{:.1}M iscritti", n as f64 / 1_000_000.0)
+        format!("{:.1}M {label}", n as f64 / 1_000_000.0)
     } else if n >= 1_000 {
-        format!("{:.1}K iscritti", n as f64 / 1_000.0)
+        format!("{:.1}K {label}", n as f64 / 1_000.0)
     } else {
-        format!("{n} iscritti")
+        format!("{n} {label}")
     }
 }
 

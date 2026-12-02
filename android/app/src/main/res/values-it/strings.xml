@@ -1,0 +1,165 @@
+<resources>
+    <string name="app_name">Musik</string>
+
+    <!-- Navigazione -->
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Cerca</string>
+    <string name="nav_library">Libreria</string>
+    <string name="nav_connect">Connect</string>
+
+    <!-- Azioni e label comuni -->
+    <string name="back">Indietro</string>
+    <string name="close">Chiudi</string>
+    <string name="clear">Cancella</string>
+    <string name="cancel">Annulla</string>
+    <string name="create">Crea</string>
+    <string name="delete">Elimina</string>
+    <string name="save">Salva</string>
+    <string name="saved">Salvato</string>
+    <string name="retry">Riprova</string>
+    <string name="refresh">Aggiorna</string>
+    <string name="reset">Ripristina</string>
+    <string name="play">Riproduci</string>
+    <string name="pause">Pausa</string>
+    <string name="shuffle">Casuale</string>
+    <string name="previous">Precedente</string>
+    <string name="next">Successivo</string>
+    <string name="repeat">Ripeti</string>
+    <string name="like">Mi piace</string>
+    <string name="start_radio">Avvia radio</string>
+    <string name="download">Scarica</string>
+    <string name="downloaded">Scaricato</string>
+    <string name="downloading">Download…</string>
+    <string name="remove_download">Rimuovi download</string>
+    <string name="enable">Abilita</string>
+    <string name="active_check">Attiva ✓</string>
+    <string name="artist_label">Artista</string>
+    <string name="unknown_artist">Artista sconosciuto</string>
+    <string name="songs_count">%1$d brani</string>
+    <string name="playlists_count">%1$d playlist</string>
+    <string name="collections_count">%1$d raccolte</string>
+    <string name="tracks_count">%1$d brani</string>
+
+    <!-- Home -->
+    <string name="settings_desc">Impostazioni</string>
+    <string name="feed_home">Home</string>
+    <string name="feed_explore">Esplora</string>
+    <string name="home_feed_error">Impossibile caricare il feed:\n%1$s</string>
+    <string name="engine_init_error">Errore avvio motore Musik</string>
+
+    <!-- Cerca -->
+    <string name="search_title">Cerca</string>
+    <string name="search_placeholder">Brani, artisti, album, playlist…</string>
+    <string name="filter_all">Tutti</string>
+    <string name="filter_songs">Brani</string>
+    <string name="filter_albums">Album</string>
+    <string name="filter_artists">Artisti</string>
+    <string name="filter_playlists">Playlist</string>
+    <string name="recent_searches">RICERCHE RECENTI</string>
+    <string name="recently_played_caps">ASCOLTATI DI RECENTE</string>
+    <string name="search_empty_hint">Cerca qualsiasi brano o artista su YouTube Music</string>
+    <string name="search_error">Errore ricerca: %1$s</string>
+    <string name="best_result">Risultato migliore</string>
+    <string name="tracks_section">Brani</string>
+    <string name="albums_section">Album</string>
+    <string name="artists_section">Artisti</string>
+    <string name="playlists_section">Playlist</string>
+
+    <!-- Libreria -->
+    <string name="library_title">Libreria</string>
+    <string name="favorites_title">Preferiti</string>
+    <string name="most_played_title">Più ascoltati</string>
+    <string name="recent_title">Recenti</string>
+    <string name="new_playlist_tile">Nuova playlist</string>
+    <string name="saved_title">Salvati</string>
+    <string name="your_playlists_title">Le tue playlist</string>
+    <string name="empty_playlists_hint">Non hai ancora creato una playlist? Fallo ora!</string>
+    <string name="empty_favorites">Nessun brano nei Preferiti.\nTocca il cuore su qualsiasi brano per salvarlo qui.</string>
+    <string name="empty_most_played">Nessun brano nei Più ascoltati.\nAscolta qualche canzone per vedere la tua classifica.</string>
+    <string name="empty_recent">Nessun ascolto recente sul telefono.</string>
+    <string name="empty_saved">Nessun album o playlist salvata.</string>
+    <string name="empty_downloaded">Nessun brano scaricato.\nTocca l\'icona di download su qualsiasi brano per ascoltarlo offline.</string>
+    <string name="new_playlist_dialog_title">Nuova playlist</string>
+    <string name="new_playlist_hint">Nome playlist</string>
+
+    <!-- Dettagli -->
+    <string name="detail_load_error">Errore caricamento:\n%1$s</string>
+    <string name="ytm_playlist_subtitle">Playlist YouTube Music</string>
+    <string name="local_playlist_subtitle">Playlist locale · %1$d brani</string>
+    <string name="popular_tracks">Brani popolari</string>
+    <string name="singles_and_ep">Singoli ed EP</string>
+    <string name="similar_artists">Artisti simili</string>
+
+    <!-- In riproduzione -->
+    <string name="tab_track">Brano</string>
+    <string name="tab_lyrics">Testi</string>
+    <string name="tab_queue">Coda</string>
+    <string name="send_to_pc">Invia a %1$s</string>
+    <string name="send_to_pc_desc">Invia al PC</string>
+    <string name="synced_lyrics">Testi sincronizzati</string>
+    <string name="lyrics_unavailable">Testo non disponibile per questo brano</string>
+    <string name="in_queue_count">In coda (%1$d)</string>
+
+    <!-- Connect -->
+    <string name="connect_title">Musik Connect</string>
+    <string name="connected_to">Connesso a %1$s</string>
+    <string name="connecting_to">Connessione a %1$s…</string>
+    <string name="token_expired">Token scaduto</string>
+    <string name="not_connected">Non connesso</string>
+    <string name="connect_subtitle">Controlla Musik su Windows via Wi-Fi</string>
+    <string name="disconnect">Disconnetti</string>
+    <string name="pair_qr_title">Collega il PC con il QR Code</string>
+    <string name="pair_qr_desc">Su Musik Windows apri Impostazioni → Musik Connect e inquadra il QR sulla stessa rete Wi-Fi.</string>
+    <string name="scan_qr_button">Scansiona QR Code</string>
+    <string name="scan_qr_prompt">Inquadra il QR code di Musik Connect sul PC</string>
+    <string name="reconnect_to">Riconnetti a %1$s:%2$d</string>
+    <string name="paste_link_hint">Oppure incolla il link copiato dal PC</string>
+    <string name="connect_manually">Connetti manualmente</string>
+    <string name="remote_tab">Telecomando</string>
+    <string name="pc_lyrics_tab">Testi PC</string>
+    <string name="pc_queue_tab">Coda (%1$d)</string>
+    <string name="no_pc_track">Nessun brano sul PC</string>
+    <string name="select_or_handoff">Seleziona un brano o invialo dal telefono</string>
+    <string name="handoff_title">Passa l\'ascolto (Handoff)</string>
+    <string name="listen_here">Ascolta qui</string>
+    <string name="send_to_pc_btn">Invia al PC</string>
+    <string name="no_pc_synced_lyrics">Nessun testo sincronizzato attivo sul PC</string>
+
+    <!-- Impostazioni -->
+    <string name="settings_title">Impostazioni</string>
+    <string name="settings_downloads_section">Download e archiviazione</string>
+    <string name="settings_download_folder">Cartella download</string>
+    <string name="settings_download_folder_default">Musica/Musik (Predefinita)</string>
+    <string name="settings_choose_folder">Scegli cartella</string>
+    <string name="settings_downloaded_tracks">Brani scaricati offline</string>
+    <string name="settings_downloaded_summary">%1$d brani · %2$s MB</string>
+    <string name="settings_clear_cache">Svuota cache</string>
+    <string name="settings_clear_cache_desc">Libera la cache di copertine e link audio temporanei.</string>
+    <string name="settings_clear_cache_btn">Svuota</string>
+    <string name="settings_playback_section">Riproduzione</string>
+    <string name="settings_audio_quality">Qualità audio</string>
+    <string name="settings_audio_quality_desc">Alta: Opus 160k / AAC 128k. Risparmio: 50–70k.</string>
+    <string name="settings_quality_high">Alta</string>
+    <string name="settings_quality_saver">Risparmio</string>
+    <string name="settings_audio_only_radio">Solo audio nella radio</string>
+    <string name="settings_audio_only_radio_desc">Preferisce tracce ufficiali ai video musicali in coda.</string>
+    <string name="settings_sleep_timer">Sleep Timer</string>
+    <string name="settings_sleep_timer_desc">Mette automaticamente in pausa la riproduzione allo scadere.</string>
+    <string name="settings_sleep_off">Off</string>
+    <string name="settings_lyrics_offset">Offset globale testi (%1$d ms)</string>
+    <string name="settings_lyrics_offset_desc">Compensa il ritardo audio Bluetooth sui testi.</string>
+    <string name="settings_connect_overlay_section">Connect e sistema</string>
+    <string name="settings_island_title">Dynamic Island fuori dall\'app</string>
+    <string name="settings_island_active">Attiva: compare brevemente quando esci dall\'app o al cambio traccia</string>
+    <string name="settings_island_prompt">Consenti sovrapposizione per vederla anche su altre app</string>
+    <string name="settings_open_connect">Apri Musik Connect</string>
+    <string name="settings_language">Lingua</string>
+    <string name="settings_language_auto">Automatica (Sistema: %1$s)</string>
+    <string name="settings_version">Versione %1$s</string>
+    <string name="stream_load_error">Impossibile caricare lo stream audio</string>
+    <string name="playback_error">Errore riproduzione: %1$s</string>
+    <string name="loading_ellipsis">Caricamento…</string>
+    <string name="invalid_qr_token">Link QR senza token valido</string>
+    <string name="pc_token_revoked">Token revocato dal PC: scansiona il nuovo QR</string>
+    <string name="offline_badge">Offline</string>
+</resources>

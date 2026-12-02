@@ -2,6 +2,7 @@ package com.musik.app.data
 
 import android.util.Log
 import com.musik.app.core.MusikNative
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -21,18 +22,21 @@ class MusikRepository {
     private suspend inline fun <reified T> rpc(
         method: String,
         payload: JsonObject = buildJsonObject {},
-    ): Result<T> = runCatching {
+    ): Result<T> = try {
         val raw = MusikNative.call(method, json.encodeToString(JsonObject.serializer(), payload))
         val env = json.decodeFromString<RpcEnvelope<T>>(raw)
         if (env.ok && env.data != null) {
-            env.data
+            Result.success(env.data)
         } else {
-            val msg = env.error ?: "Errore sconosciuto ($method)"
+            val msg = env.error ?: "Unknown error ($method)"
             Log.w("MusikRepo", "RPC '$method' returned error: $msg")
-            error(msg)
+            Result.failure(IllegalStateException(msg))
         }
-    }.onFailure { err ->
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (err: Throwable) {
         Log.w("MusikRepo", "RPC '$method' failed: ${err.message}")
+        Result.failure(err)
     }
 
     private fun decodeShelfItem(obj: JsonObject): ShelfItemUi? {
@@ -145,6 +149,14 @@ class MusikRepository {
 
     suspend fun recentTracks(): Result<List<Track>> = rpc("recent_list")
 
+    suspend fun mostPlayedTracks(): Result<List<Track>> = rpc("most_played_list")
+
+    suspend fun removeRecentTrack(trackId: String): Result<Boolean> =
+        rpc("remove_recent_track", buildJsonObject { put("track_id", trackId) })
+
+    suspend fun trackDetails(trackId: String): Result<Track> =
+        rpc("track_details", buildJsonObject { put("track_id", trackId) })
+
     suspend fun recordPlay(track: Track, listenedS: Int): Result<Boolean> =
         rpc(
             "record_play",
@@ -174,6 +186,15 @@ class MusikRepository {
             },
         )
 
+    suspend fun removeTrackFromPlaylist(playlistId: Long, pos: Int): Result<Boolean> =
+        rpc(
+            "playlist_remove_track",
+            buildJsonObject {
+                put("playlist_id", playlistId)
+                put("pos", pos)
+            },
+        )
+
     suspend fun savedCollections(): Result<List<SavedCollection>> = rpc("saved_collections")
 
     suspend fun toggleSaveCollection(col: SavedCollection): Result<Boolean> =
@@ -183,4 +204,6 @@ class MusikRepository {
                 put("collection", json.encodeToJsonElement(col))
             },
         )
+
+    suspend fun clearStreamCache(): Result<Boolean> = rpc("clear_stream_cache")
 }

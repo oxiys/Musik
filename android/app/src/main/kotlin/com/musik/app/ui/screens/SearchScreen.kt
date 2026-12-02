@@ -47,6 +47,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
@@ -57,21 +58,23 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.musik.app.R
 import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.Track
 import com.musik.app.ui.MusikUiState
 import com.musik.app.ui.components.MediaCard
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
+import com.musik.app.ui.components.SwipeToDeleteTrackRow
 import com.musik.app.ui.components.TrackRowItem
 import com.musik.app.ui.theme.MusikColors
 
 private val SEARCH_FILTERS = listOf(
-    "all" to "Tutti",
-    "songs" to "Brani",
-    "albums" to "Album",
-    "artists" to "Artisti",
-    "playlists" to "Playlist",
+    "all" to R.string.filter_all,
+    "songs" to R.string.filter_songs,
+    "albums" to R.string.filter_albums,
+    "artists" to R.string.filter_artists,
+    "playlists" to R.string.filter_playlists,
 )
 
 private fun ghostCompletionTransformation(
@@ -101,6 +104,8 @@ private fun ghostCompletionTransformation(
 fun SearchScreen(
     ui: MusikUiState,
     currentTrackId: String?,
+    downloadedIds: Set<String> = emptySet(),
+    downloadingIds: Set<String> = emptySet(),
     onQueryChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -110,6 +115,8 @@ fun SearchScreen(
     onOpenItem: (ShelfItemUi) -> Unit,
     onPlayTrack: (Track) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onToggleDownload: (Track) -> Unit = {},
+    onRemoveRecent: (Track) -> Unit,
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -133,7 +140,7 @@ fun SearchScreen(
             .statusBarsPadding(),
     ) {
         Text(
-            text = "Cerca",
+            text = stringResource(R.string.search_title),
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
             color = MusikColors.Text1,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
@@ -161,7 +168,7 @@ fun SearchScreen(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (textFieldValue.text.isEmpty()) {
                     Text(
-                        text = "Brani, artisti, album, playlist…",
+                        text = stringResource(R.string.search_placeholder),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MusikColors.Text3,
                     )
@@ -216,7 +223,7 @@ fun SearchScreen(
                 ) {
                     Icon(
                         imageVector = MusikIcons.Close,
-                        contentDescription = "Pulisci",
+                        contentDescription = stringResource(R.string.clear),
                         tint = MusikColors.Text3,
                         modifier = Modifier.size(16.dp),
                     )
@@ -229,7 +236,7 @@ fun SearchScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(SEARCH_FILTERS) { (key, label) ->
+            items(SEARCH_FILTERS) { (key, labelRes) ->
                 val selected = ui.searchFilter == key
                 Box(
                     modifier = Modifier
@@ -240,7 +247,7 @@ fun SearchScreen(
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = label,
+                        text = stringResource(labelRes),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (selected) Color.White else MusikColors.Text2,
                     )
@@ -276,7 +283,7 @@ fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "RICERCHE RECENTI",
+                                    text = stringResource(R.string.recent_searches),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.8.sp,
@@ -284,7 +291,7 @@ fun SearchScreen(
                                     color = MusikColors.Text3,
                                 )
                                 TextButton(onClick = onClearHistory) {
-                                    Text("Cancella", color = accent, fontSize = 12.sp)
+                                    Text(stringResource(R.string.clear), color = accent, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -330,7 +337,7 @@ fun SearchScreen(
                     if (ui.recentTracks.isNotEmpty()) {
                         item {
                             Text(
-                                text = "ASCOLTATI DI RECENTE",
+                                text = stringResource(R.string.recently_played_caps),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
@@ -339,11 +346,11 @@ fun SearchScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
-                        itemsIndexed(
+                        items(
                             items = ui.recentTracks.take(15),
-                            key = { idx, track -> "recent-${track.id}-$idx" },
-                        ) { _, track ->
-                            TrackRowItem(
+                            key = { track -> "recent-${track.id}" },
+                        ) { track ->
+                            SwipeToDeleteTrackRow(
                                 track = track,
                                 isPlaying = track.id == currentTrackId,
                                 isLiked = track.id in ui.likedIds,
@@ -352,7 +359,13 @@ fun SearchScreen(
                                     onPlayTrack(track)
                                 },
                                 onToggleLike = { onToggleLike(track) },
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                onRemove = { onRemoveRecent(track) },
+                                isDownloaded = track.id in downloadedIds,
+                                isDownloading = track.id in downloadingIds,
+                                onToggleDownload = { onToggleDownload(track) },
+                                modifier = Modifier
+                                    .animateItem()
+                                    .padding(horizontal = 8.dp),
                             )
                         }
                     } else if (ui.searchHistory.isEmpty()) {
@@ -364,7 +377,7 @@ fun SearchScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Cerca qualsiasi brano o artista su YouTube Music",
+                                    text = stringResource(R.string.search_empty_hint),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MusikColors.Text3,
                                 )
@@ -381,7 +394,7 @@ fun SearchScreen(
             }
 
             ui.searchError != null && !hasLivePreview -> {
-                CenterMessage(text = "Errore ricerca: ${ui.searchError}", buttonLabel = "Riprova", onAction = onSubmit)
+                CenterMessage(text = stringResource(R.string.search_error, ui.searchError.orEmpty()), buttonLabel = stringResource(R.string.retry), onAction = onSubmit)
             }
 
             else -> {
@@ -481,7 +494,7 @@ fun SearchScreen(
                             item {
                                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     Text(
-                                        text = "Risultato migliore",
+                                        text = stringResource(R.string.best_result),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                         color = MusikColors.Text1,
                                     )
@@ -517,7 +530,7 @@ fun SearchScreen(
                                             )
                                             Spacer(Modifier.height(2.dp))
                                             Text(
-                                                text = top.subtitle,
+                                                text = if (top.isArtist && top.subtitle.isBlank()) stringResource(R.string.artist_label) else top.subtitle,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MusikColors.Text2,
                                                 maxLines = 1,
@@ -532,7 +545,7 @@ fun SearchScreen(
                         if (instantTracks.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "Brani",
+                                    text = stringResource(R.string.tracks_section),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                     color = MusikColors.Text1,
                                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -551,6 +564,9 @@ fun SearchScreen(
                                         onPlayTrack(track)
                                     },
                                     onToggleLike = { onToggleLike(track) },
+                                    isDownloaded = track.id in downloadedIds,
+                                    isDownloading = track.id in downloadingIds,
+                                    onToggleDownload = { onToggleDownload(track) },
                                     modifier = Modifier.padding(horizontal = 8.dp),
                                 )
                             }
@@ -559,7 +575,7 @@ fun SearchScreen(
                         if (sr != null && sr.albums.isNotEmpty()) {
                             item {
                                 CardCarousel(
-                                    title = "Album",
+                                    title = stringResource(R.string.albums_section),
                                     items = sr.albums.map { ShelfItemUi.AlbumItem(it) },
                                     onOpenItem = onOpenItem,
                                 )
@@ -568,7 +584,7 @@ fun SearchScreen(
                         if (sr != null && sr.artists.isNotEmpty()) {
                             item {
                                 CardCarousel(
-                                    title = "Artisti",
+                                    title = stringResource(R.string.artists_section),
                                     items = sr.artists.map { ShelfItemUi.ArtistItem(it) },
                                     onOpenItem = onOpenItem,
                                 )
@@ -577,7 +593,7 @@ fun SearchScreen(
                         if (sr != null && sr.playlists.isNotEmpty()) {
                             item {
                                 CardCarousel(
-                                    title = "Playlist",
+                                    title = stringResource(R.string.playlists_section),
                                     items = sr.playlists.map { ShelfItemUi.PlaylistItem(it) },
                                     onOpenItem = onOpenItem,
                                 )

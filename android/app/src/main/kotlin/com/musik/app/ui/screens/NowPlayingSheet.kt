@@ -44,10 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.musik.app.R
 import com.musik.app.data.RepeatMode
 import com.musik.app.data.Track
 import com.musik.app.data.formatDurationMs
@@ -56,12 +58,16 @@ import com.musik.app.ui.components.Mp3SyncedLyricsList
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
 import com.musik.app.ui.components.TrackRowItem
+import com.musik.app.ui.components.artistLabel
+import com.musik.app.ui.components.slowMarquee
 import com.musik.app.ui.theme.MusikColors
 
 @Composable
 fun NowPlayingSheet(
     playback: LocalPlaybackState,
     likedIds: Set<String>,
+    downloadedIds: Set<String> = emptySet(),
+    downloadingIds: Set<String> = emptySet(),
     pcConnected: Boolean,
     pcDeviceName: String,
     onClose: () -> Unit,
@@ -72,6 +78,7 @@ fun NowPlayingSheet(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleLike: (Track) -> Unit,
+    onToggleDownload: (Track) -> Unit = {},
     onPlayQueueIndex: (Int) -> Unit,
     onAdjustLyricsOffset: (Int) -> Unit,
     onHandoffToPc: () -> Unit,
@@ -116,7 +123,7 @@ fun NowPlayingSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onClose) {
-                Icon(MusikIcons.ChevronDown, contentDescription = "Chiudi", tint = MusikColors.Text1)
+                Icon(MusikIcons.ChevronDown, contentDescription = stringResource(R.string.close), tint = MusikColors.Text1)
             }
             Spacer(Modifier.weight(1f))
             Row(
@@ -127,7 +134,11 @@ fun NowPlayingSheet(
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                listOf("Brano", "Testi", "Coda").forEachIndexed { idx, label ->
+                listOf(
+                    stringResource(R.string.tab_track),
+                    stringResource(R.string.tab_lyrics),
+                    stringResource(R.string.tab_queue),
+                ).forEachIndexed { idx, label ->
                     val selected = mode == idx
                     Box(
                         modifier = Modifier
@@ -152,7 +163,7 @@ fun NowPlayingSheet(
             ) {
                 Icon(
                     imageVector = MusikIcons.Connect,
-                    contentDescription = "Invia al PC",
+                    contentDescription = stringResource(R.string.send_to_pc_desc),
                     tint = if (pcConnected) MusikColors.Green else MusikColors.Text3,
                     modifier = Modifier.size(20.dp),
                 )
@@ -196,21 +207,41 @@ fun NowPlayingSheet(
                                     ),
                                     color = MusikColors.Text1,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.slowMarquee(),
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = track.artistDisplay,
+                                    text = artistLabel(track),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MusikColors.Text2,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            val trackDownloaded = track.id in downloadedIds
+                            val trackDownloading = track.id in downloadingIds
+                            IconButton(onClick = { onToggleDownload(track) }) {
+                                if (trackDownloading) {
+                                    CircularProgressIndicator(
+                                        color = accent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (trackDownloaded) MusikIcons.Check else MusikIcons.Download,
+                                        contentDescription = stringResource(
+                                            if (trackDownloaded) R.string.downloaded else R.string.download,
+                                        ),
+                                        tint = if (trackDownloaded) MusikColors.Green else MusikColors.Text2,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
                             IconButton(onClick = { onToggleLike(track) }) {
                                 Icon(
                                     imageVector = if (isLiked) MusikIcons.HeartFilled else MusikIcons.HeartOutline,
-                                    contentDescription = "Mi piace",
+                                    contentDescription = stringResource(R.string.like),
                                     tint = if (isLiked) accent else MusikColors.Text2,
                                     modifier = Modifier.size(24.dp),
                                 )
@@ -257,7 +288,7 @@ fun NowPlayingSheet(
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Text(
-                                            text = "Invia a $pcDeviceName",
+                                            text = stringResource(R.string.send_to_pc, pcDeviceName),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MusikColors.Green,
@@ -280,7 +311,7 @@ fun NowPlayingSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = playback.lyrics.provider.ifBlank { "Testi sincronizzati" },
+                                    text = playback.lyrics.provider.ifBlank { stringResource(R.string.synced_lyrics) },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MusikColors.Text3,
                                 )
@@ -318,7 +349,7 @@ fun NowPlayingSheet(
                                 )
                             }
                         } else {
-                            CenterMessage("Testo non disponibile per questo brano")
+                            CenterMessage(stringResource(R.string.lyrics_unavailable))
                         }
                     }
                 }
@@ -329,7 +360,7 @@ fun NowPlayingSheet(
                     ) {
                         item {
                             Text(
-                                text = "In coda (${playback.queue.size})",
+                                text = stringResource(R.string.in_queue_count, playback.queue.size),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MusikColors.Text1,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -342,6 +373,9 @@ fun NowPlayingSheet(
                                 isLiked = qTrack.id in likedIds,
                                 onPlay = { onPlayQueueIndex(idx) },
                                 onToggleLike = { onToggleLike(qTrack) },
+                                isDownloaded = qTrack.id in downloadedIds,
+                                isDownloading = qTrack.id in downloadingIds,
+                                onToggleDownload = { onToggleDownload(qTrack) },
                             )
                         }
                     }
@@ -399,7 +433,7 @@ fun NowPlayingSheet(
                 IconButton(onClick = onToggleShuffle) {
                     Icon(
                         imageVector = MusikIcons.Shuffle,
-                        contentDescription = "Casuale",
+                        contentDescription = stringResource(R.string.shuffle),
                         tint = if (playback.shuffle) accent else MusikColors.Text2,
                         modifier = Modifier.size(22.dp),
                     )
@@ -407,7 +441,7 @@ fun NowPlayingSheet(
                 IconButton(onClick = onPrev, modifier = Modifier.size(52.dp)) {
                     Icon(
                         imageVector = MusikIcons.Previous,
-                        contentDescription = "Precedente",
+                        contentDescription = stringResource(R.string.previous),
                         tint = MusikColors.Text1,
                         modifier = Modifier.size(30.dp),
                     )
@@ -429,7 +463,7 @@ fun NowPlayingSheet(
                     } else {
                         Icon(
                             imageVector = if (playback.isPlaying) MusikIcons.Pause else MusikIcons.Play,
-                            contentDescription = if (playback.isPlaying) "Pausa" else "Riproduci",
+                            contentDescription = stringResource(if (playback.isPlaying) R.string.pause else R.string.play),
                             tint = MusikColors.BgBase,
                             modifier = Modifier.size(30.dp),
                         )
@@ -438,7 +472,7 @@ fun NowPlayingSheet(
                 IconButton(onClick = onNext, modifier = Modifier.size(52.dp)) {
                     Icon(
                         imageVector = MusikIcons.Next,
-                        contentDescription = "Successivo",
+                        contentDescription = stringResource(R.string.next),
                         tint = MusikColors.Text1,
                         modifier = Modifier.size(30.dp),
                     )
@@ -447,7 +481,7 @@ fun NowPlayingSheet(
                     IconButton(onClick = onCycleRepeat) {
                         Icon(
                             imageVector = MusikIcons.Repeat,
-                            contentDescription = "Ripeti",
+                            contentDescription = stringResource(R.string.repeat),
                             tint = if (playback.repeat != RepeatMode.OFF) accent else MusikColors.Text2,
                             modifier = Modifier.size(22.dp),
                         )

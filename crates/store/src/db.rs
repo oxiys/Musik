@@ -266,6 +266,39 @@ impl Store {
         .await
     }
 
+    pub async fn remove_recent_track(&self, track_id: TrackId) -> StoreResult<()> {
+        self.exec(move |conn| {
+            conn.execute(
+                "DELETE FROM play_event WHERE track_id = ?1",
+                params![track_id.as_str()],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn list_most_played(&self, limit: usize) -> StoreResult<Vec<Track>> {
+        self.exec(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT t.id, t.title, t.artists_json, t.album_id, t.album_title,
+                        t.duration_s, t.thumb, t.kind, t.explicit
+                 FROM (
+                     SELECT track_id, COUNT(*) AS play_count, SUM(listened_s) AS total_s
+                     FROM play_event
+                     GROUP BY track_id
+                     ORDER BY play_count DESC, total_s DESC
+                     LIMIT ?1
+                 ) m
+                 JOIN track t ON t.id = m.track_id
+                 ORDER BY m.play_count DESC, m.total_s DESC",
+            )?;
+            let rows = stmt.query_map(params![limit as i64], row_to_track)?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(StoreError::from)
+        })
+        .await
+    }
+
     // ---- Local Playlists ----
 
     pub async fn create_playlist(
@@ -593,6 +626,14 @@ impl Store {
                 "DELETE FROM stream_cache WHERE track_id = ?1",
                 params![track_id.as_str()],
             )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn clear_stream_cache(&self) -> StoreResult<()> {
+        self.exec(move |conn| {
+            conn.execute("DELETE FROM stream_cache", [])?;
             Ok(())
         })
         .await
@@ -1127,6 +1168,45 @@ mod tests {
             .unwrap();
         let hist = store.list_search_history(10).await.unwrap();
         assert_eq!(hist, vec!["sfera"]);
+
+        store
+            .record_play_event(sample_track("rec1"), 25)
+            .await
+            .unwrap();
+        store
+            .record_play_event(sample_track("rec2"), 25)
+            .await
+            .unwrap();
+        store
+            .remove_recent_track(TrackId::new("rec1"))
+            .await
+            .unwrap();
+        let rec_ids: Vec<String> = store
+            .list_recent(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id.as_str().to_owned())
+            .collect();
+        assert_eq!(rec_ids, vec!["rec2"]);
+
+        store
+            .record_play_event(sample_track("rec2"), 40)
+            .await
+            .unwrap();
+        store
+            .record_play_event(sample_track("rec3"), 15)
+            .await
+            .unwrap();
+        let top_ids: Vec<String> = store
+            .list_most_played(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id.as_str().to_owned())
+            .collect();
+        assert_eq!(top_ids, vec!["rec2", "rec3"]);
+
         store.shutdown().await;
     }
 }
