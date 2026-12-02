@@ -54,12 +54,17 @@ class MusikRepository {
     suspend fun exploreFeed(): Result<List<ShelfUi>> =
         rpc<List<RawShelf>>("explore").map(::decodeShelves)
 
-    suspend fun search(query: String, filter: String = "all"): Result<SearchResultsUi> =
+    suspend fun search(
+        query: String,
+        filter: String = "all",
+        recordHistory: Boolean = true,
+    ): Result<SearchResultsUi> =
         rpc<RawSearchResults>(
             "search",
             buildJsonObject {
                 put("query", query)
                 put("filter", filter)
+                put("record_history", recordHistory)
             },
         ).map { raw ->
             SearchResultsUi(
@@ -69,6 +74,18 @@ class MusikRepository {
                 albums = raw.albums,
                 artists = raw.artists,
                 playlists = raw.playlists,
+            )
+        }
+
+    suspend fun searchSuggestions(query: String): Result<SearchSuggestionsUi> =
+        rpc<RawSearchSuggestions>(
+            "search_suggestions",
+            buildJsonObject { put("query", query) },
+        ).map { raw ->
+            SearchSuggestionsUi(
+                query = raw.query,
+                terms = raw.terms,
+                items = raw.items.mapNotNull(::decodeShelfItem),
             )
         }
 

@@ -146,11 +146,16 @@ impl MusikAndroidEngine {
                 Err(e) => err_json(e.to_string()),
             },
             "search" => {
+                fn default_true() -> bool {
+                    true
+                }
                 #[derive(Deserialize)]
                 struct Args {
                     query: String,
                     #[serde(default)]
                     filter: String,
+                    #[serde(default = "default_true")]
+                    record_history: bool,
                 }
                 let Ok(a) = serde_json::from_value::<Args>(args) else {
                     return err_json("Missing search query");
@@ -160,8 +165,25 @@ impl MusikAndroidEngine {
                 if trimmed.is_empty() {
                     return err_json("Empty query");
                 }
-                let _ = self.store.add_search_history(trimmed.clone()).await;
+                if a.record_history {
+                    let _ = self.store.add_search_history(trimmed.clone()).await;
+                }
                 match self.yt.search(&trimmed, filter).await {
+                    Ok(res) => ok_json(res),
+                    Err(e) => err_json(e.to_string()),
+                }
+            }
+            "search_suggestions" => {
+                let query = args
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if query.is_empty() {
+                    return ok_json(glassmusic_core::SearchSuggestions::default());
+                }
+                match self.yt.search_suggestions(&query).await {
                     Ok(res) => ok_json(res),
                     Err(e) => err_json(e.to_string()),
                 }
@@ -318,7 +340,18 @@ impl MusikAndroidEngine {
                 }
             }
             "recent_list" => match self.store.list_recent(60).await {
-                Ok(tracks) => ok_json(tracks),
+                Ok(mut tracks) => {
+                    let mut healed = 0usize;
+                    for tr in &mut tracks {
+                        if (!tr.has_valid_artist() || tr.duration_s == 0) && healed < 5 {
+                            healed += 1;
+                            if self.enrich_track_metadata(tr).await {
+                                let _ = self.store.upsert_track(tr.clone()).await;
+                            }
+                        }
+                    }
+                    ok_json(tracks)
+                }
                 Err(e) => err_json(e.to_string()),
             },
             "record_play" => {
@@ -328,9 +361,10 @@ impl MusikAndroidEngine {
                     #[serde(default)]
                     listened_s: u32,
                 }
-                let Ok(a) = serde_json::from_value::<Args>(args) else {
+                let Ok(mut a) = serde_json::from_value::<Args>(args) else {
                     return err_json("Missing record_play payload");
                 };
+                self.enrich_track_metadata(&mut a.track).await;
                 match self.store.record_play_event(a.track, a.listened_s).await {
                     Ok(()) => ok_json(true),
                     Err(e) => err_json(e.to_string()),
@@ -516,6 +550,33 @@ impl MusikAndroidEngine {
         };
         let _ = self.store.put_cached_lyrics(final_model.clone()).await;
         final_model
+    }
+
+    async fn enrich_track_metadata(&self, track: &mut Track) -> bool {
+        if track.has_valid_artist() && track.duration_s > 0 {
+            return false;
+        }
+        let Ok((detailed, _)) = self.yt.track_details_and_lyrics_id(&track.id).await else {
+            return false;
+        };
+        let mut changed = false;
+        if !track.has_valid_artist() && detailed.has_valid_artist() {
+            track.artists = detailed.artists;
+            changed = true;
+        }
+        if track.duration_s == 0 && detailed.duration_s > 0 {
+            track.duration_s = detailed.duration_s;
+            changed = true;
+        }
+        if track.album.is_none() && detailed.album.is_some() {
+            track.album = detailed.album;
+            changed = true;
+        }
+        if track.thumb.trim().is_empty() && !detailed.thumb.trim().is_empty() {
+            track.thumb = detailed.thumb;
+            changed = true;
+        }
+        changed
     }
 }
 

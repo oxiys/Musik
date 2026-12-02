@@ -9,8 +9,8 @@ use format::{ordered_audio_streams, parse_url_expiry_utc};
 use glassmusic_core::{
     AlbumCard, AlbumDetail, AlbumRef, ArtistCard, ArtistDetail, ArtistRef, AudioQuality,
     ExtractSource, LyricLine, LyricsKind, LyricsModel, PlaylistCard, PlaylistDetail,
-    ResolvedStream, SearchFilter, SearchResults, Shelf, ShelfItem, Track, TrackId, TrackKind,
-    is_placeholder_artist_name,
+    ResolvedStream, SearchFilter, SearchResults, SearchSuggestions, Shelf, ShelfItem, Track,
+    TrackId, TrackKind, is_placeholder_artist_name,
 };
 use rustypipe::client::{ClientType, RustyPipe, RustyPipeQuery};
 use rustypipe::model::paginator::ContinuationEndpoint;
@@ -70,6 +70,7 @@ pub trait Catalog: Send + Sync {
     fn home_feed(&self) -> BoxFuture<'_, Vec<Shelf>>;
     fn explore_feed(&self) -> BoxFuture<'_, Vec<Shelf>>;
     fn search(&self, query: &str, filter: SearchFilter) -> BoxFuture<'_, SearchResults>;
+    fn search_suggestions(&self, query: &str) -> BoxFuture<'_, SearchSuggestions>;
     fn album(&self, id: &str) -> BoxFuture<'_, AlbumDetail>;
     fn artist(&self, id: &str) -> BoxFuture<'_, ArtistDetail>;
     fn playlist(&self, id: &str) -> BoxFuture<'_, PlaylistDetail>;
@@ -681,29 +682,15 @@ impl Catalog for YtClient {
                 SearchFilter::All => {
                     let main = q.music_search_main(&query_str).await?;
                     for (idx, item) in main.items.items.into_iter().enumerate() {
-                        let shelf_item = match item {
-                            MusicItem::Track(t) => {
-                                let tr = convert_track(t);
-                                res.tracks.push(tr.clone());
-                                Some(ShelfItem::Track(tr))
+                        let shelf_item = convert_music_item(item);
+                        if let Some(ref si) = shelf_item {
+                            match si {
+                                ShelfItem::Track(tr) => res.tracks.push(tr.clone()),
+                                ShelfItem::Album(al) => res.albums.push(al.clone()),
+                                ShelfItem::Artist(ar) => res.artists.push(ar.clone()),
+                                ShelfItem::Playlist(pl) => res.playlists.push(pl.clone()),
                             }
-                            MusicItem::Album(a) => {
-                                let al = convert_album_card(a);
-                                res.albums.push(al.clone());
-                                Some(ShelfItem::Album(al))
-                            }
-                            MusicItem::Artist(ar) => {
-                                let card = convert_artist_card(ar);
-                                res.artists.push(card.clone());
-                                Some(ShelfItem::Artist(card))
-                            }
-                            MusicItem::Playlist(pl) => {
-                                let card = convert_playlist_card(pl);
-                                res.playlists.push(card.clone());
-                                Some(ShelfItem::Playlist(card))
-                            }
-                            MusicItem::User(_) => None,
-                        };
+                        }
                         if idx == 0 {
                             res.top_result = shelf_item;
                         }
@@ -747,6 +734,25 @@ impl Catalog for YtClient {
             }
 
             Ok(res)
+        })
+    }
+
+    fn search_suggestions(&self, query_str: &str) -> BoxFuture<'_, SearchSuggestions> {
+        let query_str = query_str.trim().to_owned();
+        Box::pin(async move {
+            if query_str.is_empty() {
+                return Ok(SearchSuggestions::default());
+            }
+            let raw = self.query().music_search_suggestion(&query_str).await?;
+            Ok(SearchSuggestions {
+                query: query_str,
+                terms: dedup_suggestion_terms(raw.terms),
+                items: raw
+                    .items
+                    .into_iter()
+                    .filter_map(convert_music_item)
+                    .collect(),
+            })
         })
     }
 
@@ -1412,6 +1418,32 @@ fn convert_playlist_card(p: MusicPlaylistItem) -> PlaylistCard {
     }
 }
 
+fn convert_music_item(item: MusicItem) -> Option<ShelfItem> {
+    match item {
+        MusicItem::Track(t) => Some(ShelfItem::Track(convert_track(t))),
+        MusicItem::Album(a) => Some(ShelfItem::Album(convert_album_card(a))),
+        MusicItem::Artist(ar) => Some(ShelfItem::Artist(convert_artist_card(ar))),
+        MusicItem::Playlist(pl) => Some(ShelfItem::Playlist(convert_playlist_card(pl))),
+        MusicItem::User(_) => None,
+    }
+}
+
+fn dedup_suggestion_terms(raw: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for term in raw {
+        let trimmed = term.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let key = trimmed.to_lowercase();
+        if seen.insert(key) {
+            out.push(trimmed.to_owned());
+        }
+    }
+    out
+}
+
 fn format_compact_count(n: u64) -> String {
     if n >= 1_000_000 {
         format!("{:.1}M iscritti", n as f64 / 1_000_000.0)
@@ -1531,5 +1563,18 @@ mod tests {
         assert_eq!(model.provider, "YouTube Music · Musixmatch");
         assert!(model.lines.is_empty());
         assert_eq!(model.plain, "One more time\nWe're gonna celebrate");
+    }
+
+    #[test]
+    fn test_dedup_suggestion_terms_preserves_order() {
+        let terms = dedup_suggestion_terms(vec![
+            "  full moon ".into(),
+            "Full Moon".into(),
+            "".into(),
+            "fullychop".into(),
+            "   ".into(),
+            "FULLYCHOP".into(),
+        ]);
+        assert_eq!(terms, vec!["full moon", "fullychop"]);
     }
 }

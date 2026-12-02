@@ -8,6 +8,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.util.Log
 import androidx.annotation.OptIn
@@ -78,6 +79,13 @@ class MusikPlaybackService : MediaSessionService() {
         val overlay = DynamicIslandOverlay(this)
         islandOverlay = overlay
         app.onDismissBackgroundIsland = { overlay.dismissImmediate() }
+        app.onShowBackgroundIslandIfPlaying = {
+            val exo = exoPlayer
+            val item = exo?.currentMediaItem
+            if (exo != null && item != null && (exo.playWhenReady || exo.isPlaying)) {
+                maybeShowBackgroundIsland(item, app)
+            }
+        }
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -128,14 +136,7 @@ class MusikPlaybackService : MediaSessionService() {
                 val id = mediaItem?.mediaId ?: return
                 if (id != lastIslandMediaId) {
                     lastIslandMediaId = id
-                    if (!app.isAppInForeground) {
-                        val md = mediaItem.mediaMetadata
-                        overlay.showTrackSwap(
-                            title = md.title?.toString().orEmpty(),
-                            artist = md.artist?.toString().orEmpty(),
-                            artworkUrl = md.artworkUri?.toString(),
-                        )
-                    }
+                    maybeShowBackgroundIsland(mediaItem, app)
                 }
             }
         })
@@ -205,6 +206,7 @@ class MusikPlaybackService : MediaSessionService() {
         isShuttingDown = true
 
         val app = applicationContext as? MusikApplication
+        app?.onShowBackgroundIslandIfPlaying = null
         app?.setAppForeground(false)
         app?.onDismissBackgroundIsland = null
 
@@ -246,10 +248,24 @@ class MusikPlaybackService : MediaSessionService() {
         )
     }
 
+    private fun maybeShowBackgroundIsland(mediaItem: MediaItem?, app: MusikApplication) {
+        if (isShuttingDown || app.isAppInForeground) return
+        val item = mediaItem ?: return
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isInteractive == false) return
+        val md = item.mediaMetadata
+        islandOverlay?.showTrackSwap(
+            title = md.title?.toString().orEmpty(),
+            artist = md.artist?.toString().orEmpty(),
+            artworkUrl = md.artworkUri?.toString(),
+        )
+    }
+
     override fun onDestroy() {
         isShuttingDown = true
         val app = applicationContext as? MusikApplication
         app?.onDismissBackgroundIsland = null
+        app?.onShowBackgroundIslandIfPlaying = null
         islandOverlay?.dismissImmediate()
         islandOverlay = null
         abandonAudioFocus()

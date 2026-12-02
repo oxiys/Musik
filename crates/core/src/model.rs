@@ -457,6 +457,13 @@ pub struct SearchResults {
     pub playlists: Vec<PlaylistCard>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SearchSuggestions {
+    pub query: String,
+    pub terms: Vec<String>,
+    pub items: Vec<ShelfItem>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalPlaylist {
     pub id: i64,

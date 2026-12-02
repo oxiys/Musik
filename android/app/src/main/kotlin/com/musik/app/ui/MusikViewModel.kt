@@ -17,8 +17,11 @@ import com.musik.app.data.SearchResultsUi
 import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.ShelfUi
 import com.musik.app.data.Track
+import com.musik.app.data.computeInlineCompletionSuffix
 import com.musik.app.playback.LocalPlaybackState
 import com.musik.app.playback.PlaybackManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +70,9 @@ data class MusikUiState(
     val searchError: String? = null,
     val searchResults: SearchResultsUi? = null,
     val searchHistory: List<String> = emptyList(),
+    val searchSuggestions: List<String> = emptyList(),
+    val searchSuggestionItems: List<ShelfItemUi> = emptyList(),
+    val searchInlineSuffix: String = "",
 
     // Library
     val likedTracks: List<Track> = emptyList(),
@@ -89,6 +95,10 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     val ui: StateFlow<MusikUiState> = _ui.asStateFlow()
     val playbackState: StateFlow<LocalPlaybackState> = playback.state
     val connectState: StateFlow<ConnectUiState> = connect.state
+
+    private var searchSuggestionsJob: Job? = null
+    private var liveSearchJob: Job? = null
+    private var activeSearchJob: Job? = null
 
     init {
         playback.attach()
@@ -132,7 +142,10 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(activeTab = tab, detail = DetailUiState()) }
         when (tab) {
             "library" -> refreshLibrary()
-            "search" -> refreshSearchHistory()
+            "search" -> {
+                refreshSearchHistory()
+                refreshRecentTracks()
+            }
             "home" -> if (_ui.value.homeShelves.isEmpty() && !_ui.value.homeLoading) refreshHome()
         }
     }
@@ -163,7 +176,77 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSearchQuery(query: String) {
-        _ui.update { it.copy(searchQuery = query) }
+        searchSuggestionsJob?.cancel()
+        liveSearchJob?.cancel()
+        if (query.isBlank()) {
+            activeSearchJob?.cancel()
+            _ui.update {
+                it.copy(
+                    searchQuery = query,
+                    searchLoading = false,
+                    searchError = null,
+                    searchResults = null,
+                    searchSuggestions = emptyList(),
+                    searchSuggestionItems = emptyList(),
+                    searchInlineSuffix = "",
+                )
+            }
+            return
+        }
+
+        val stateSnapshot = _ui.value
+        val immediateSuffix = computeInlineCompletionSuffix(
+            query,
+            buildSuggestionCandidates(
+                remoteTerms = stateSnapshot.searchSuggestions,
+                remoteItems = stateSnapshot.searchSuggestionItems,
+                history = stateSnapshot.searchHistory,
+                recent = stateSnapshot.recentTracks,
+            ),
+        )
+        _ui.update {
+            it.copy(
+                searchQuery = query,
+                searchError = null,
+                searchInlineSuffix = immediateSuffix,
+            )
+        }
+
+        val trimmed = query.trim()
+        searchSuggestionsJob = viewModelScope.launch {
+            delay(120L)
+            repo.searchSuggestions(trimmed)
+                .onSuccess { res ->
+                    val cur = _ui.value
+                    if (cur.searchQuery.trim() != trimmed) return@onSuccess
+                    val suffix = computeInlineCompletionSuffix(
+                        cur.searchQuery,
+                        buildSuggestionCandidates(
+                            remoteTerms = res.terms,
+                            remoteItems = res.items,
+                            history = cur.searchHistory,
+                            recent = cur.recentTracks,
+                        ),
+                    )
+                    _ui.update {
+                        it.copy(
+                            searchSuggestions = res.terms,
+                            searchSuggestionItems = res.items,
+                            searchInlineSuffix = suffix,
+                        )
+                    }
+                }
+        }
+
+        if (trimmed.length >= 2) {
+            liveSearchJob = viewModelScope.launch {
+                delay(260L)
+                performSearch(trimmed, _ui.value.searchFilter, recordHistory = false, isLive = true)
+            }
+        } else {
+            activeSearchJob?.cancel()
+            _ui.update { it.copy(searchLoading = false, searchResults = null) }
+        }
     }
 
     fun setSearchFilter(filter: String) {
@@ -172,19 +255,72 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
         if (q.isNotBlank()) submitSearch(q, filter)
     }
 
+    fun acceptSuggestion(term: String) {
+        val clean = term.trim()
+        if (clean.isBlank()) return
+        searchSuggestionsJob?.cancel()
+        liveSearchJob?.cancel()
+        _ui.update { it.copy(searchQuery = clean, searchInlineSuffix = "") }
+        performSearch(clean, _ui.value.searchFilter, recordHistory = true, isLive = false)
+    }
+
+    fun acceptInlineCompletion() {
+        val cur = _ui.value
+        if (cur.searchInlineSuffix.isEmpty()) return
+        acceptSuggestion(cur.searchQuery + cur.searchInlineSuffix)
+    }
+
     fun submitSearch(query: String = _ui.value.searchQuery, filter: String = _ui.value.searchFilter) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
-        _ui.update { it.copy(searchQuery = trimmed, searchFilter = filter, searchLoading = true, searchError = null) }
-        viewModelScope.launch {
-            repo.search(trimmed, filter)
+        searchSuggestionsJob?.cancel()
+        liveSearchJob?.cancel()
+        _ui.update { it.copy(searchQuery = trimmed, searchFilter = filter, searchInlineSuffix = "") }
+        performSearch(trimmed, filter, recordHistory = true, isLive = false)
+    }
+
+    private fun performSearch(
+        trimmed: String,
+        filter: String,
+        recordHistory: Boolean,
+        isLive: Boolean,
+    ) {
+        activeSearchJob?.cancel()
+        _ui.update { it.copy(searchLoading = true, searchError = null) }
+        activeSearchJob = viewModelScope.launch {
+            repo.search(trimmed, filter, recordHistory = recordHistory)
                 .onSuccess { res ->
+                    if (isLive && _ui.value.searchQuery.trim() != trimmed) return@onSuccess
                     _ui.update { it.copy(searchLoading = false, searchResults = res) }
-                    refreshSearchHistory()
+                    if (recordHistory) refreshSearchHistory()
                 }
                 .onFailure { e ->
+                    if (isLive && _ui.value.searchQuery.trim() != trimmed) return@onFailure
                     _ui.update { it.copy(searchLoading = false, searchError = e.message) }
                 }
+        }
+    }
+
+    private fun buildSuggestionCandidates(
+        remoteTerms: List<String>,
+        remoteItems: List<ShelfItemUi>,
+        history: List<String>,
+        recent: List<Track>,
+    ): List<String> = buildList {
+        addAll(remoteTerms)
+        remoteItems.forEach { add(it.title) }
+        addAll(history)
+        recent.forEach { tr ->
+            add(tr.title)
+            if (tr.artistDisplay.isNotBlank()) add(tr.artistDisplay)
+        }
+    }
+
+    fun refreshRecentTracks() {
+        viewModelScope.launch {
+            repo.recentTracks().onSuccess { tracks ->
+                _ui.update { it.copy(recentTracks = tracks) }
+            }
         }
     }
 

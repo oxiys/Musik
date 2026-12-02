@@ -158,6 +158,30 @@ data class SearchResultsUi(
 )
 
 @Serializable
+data class RawSearchSuggestions(
+    val query: String = "",
+    val terms: List<String> = emptyList(),
+    val items: List<JsonObject> = emptyList(),
+)
+
+data class SearchSuggestionsUi(
+    val query: String = "",
+    val terms: List<String> = emptyList(),
+    val items: List<ShelfItemUi> = emptyList(),
+)
+
+fun computeInlineCompletionSuffix(query: String, candidates: List<String>): String {
+    if (query.isBlank()) return ""
+    for (candidate in candidates) {
+        val clean = candidate.trim()
+        if (clean.length > query.length && clean.startsWith(query, ignoreCase = true)) {
+            return clean.substring(query.length)
+        }
+    }
+    return ""
+}
+
+@Serializable
 data class AlbumDetail(
     val id: String = "",
     val title: String = "",

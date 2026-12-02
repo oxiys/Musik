@@ -932,7 +932,10 @@ fn upsert_track_sync(conn: &Connection, track: &Track) -> StoreResult<()> {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(id) DO UPDATE SET
            title = excluded.title,
-           artists_json = excluded.artists_json,
+           artists_json = CASE
+             WHEN excluded.artists_json != '[]' AND excluded.artists_json != '' THEN excluded.artists_json
+             ELSE track.artists_json
+           END,
            album_id = COALESCE(excluded.album_id, track.album_id),
            album_title = COALESCE(excluded.album_title, track.album_title),
            duration_s = CASE WHEN excluded.duration_s > 0 THEN excluded.duration_s ELSE track.duration_s END,

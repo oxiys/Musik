@@ -39,7 +39,6 @@ import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.musik.app.ui.MusikViewModel
-import com.musik.app.ui.components.DynamicIslandToast
 import com.musik.app.ui.components.FloatingMiniPlayer
 import com.musik.app.ui.components.Mp3BottomNavBar
 import com.musik.app.ui.components.MusikIcons
@@ -86,7 +85,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        (applicationContext as? MusikApplication)?.setAppForeground(false)
+        if (!isChangingConfigurations) {
+            (applicationContext as? MusikApplication)?.setAppForeground(false)
+        }
         super.onStop()
     }
 
@@ -159,6 +160,8 @@ class MainActivity : ComponentActivity() {
                             onQueryChange = vm::updateSearchQuery,
                             onFilterChange = vm::setSearchFilter,
                             onSubmit = { vm.submitSearch() },
+                            onAcceptSuggestion = vm::acceptSuggestion,
+                            onAcceptInline = vm::acceptInlineCompletion,
                             onClearHistory = vm::clearSearchHistory,
                             onOpenItem = vm::openShelfItem,
                             onPlayTrack = { vm.playSingleWithRadio(it) },
@@ -255,18 +258,6 @@ class MainActivity : ComponentActivity() {
                             onHandoffToPc = vm::handoffPhoneToPc,
                         )
                     }
-
-                    // Dynamic Island (Windows-style spring peek ONLY on track swap, then disappears completely)
-                    DynamicIslandToast(
-                        track = playback.currentTrack,
-                        swapSeq = playback.trackSwapSeq,
-                        isPlaying = playback.isPlaying,
-                        isLoading = playback.isLoading,
-                        onOpenNowPlaying = { vm.openNowPlaying(true) },
-                        onTogglePlay = vm::togglePlayPause,
-                        onNext = vm::next,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
 
                     // Toast Snackbar
                     SnackbarHost(

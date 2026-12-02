@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,19 +27,33 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +74,29 @@ private val SEARCH_FILTERS = listOf(
     "playlists" to "Playlist",
 )
 
+private fun ghostCompletionTransformation(
+    suffix: String,
+    ghostColor: Color,
+): VisualTransformation {
+    if (suffix.isEmpty()) return VisualTransformation.None
+    return VisualTransformation { text ->
+        val transformed = buildAnnotatedString {
+            append(text)
+            withStyle(SpanStyle(color = ghostColor)) {
+                append(suffix)
+            }
+        }
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                offset.coerceIn(0, text.length)
+
+            override fun transformedToOriginal(offset: Int): Int =
+                offset.coerceIn(0, text.length)
+        }
+        TransformedText(transformed, offsetMapping)
+    }
+}
+
 @Composable
 fun SearchScreen(
     ui: MusikUiState,
@@ -66,6 +104,8 @@ fun SearchScreen(
     onQueryChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onAcceptSuggestion: (String) -> Unit,
+    onAcceptInline: () -> Unit,
     onClearHistory: () -> Unit,
     onOpenItem: (ShelfItemUi) -> Unit,
     onPlayTrack: (Track) -> Unit,
@@ -74,6 +114,18 @@ fun SearchScreen(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val keyboard = LocalSoftwareKeyboardController.current
+    var textFieldValue by remember { mutableStateOf(TextFieldValue(ui.searchQuery)) }
+
+    LaunchedEffect(ui.searchQuery) {
+        if (ui.searchQuery != textFieldValue.text) {
+            textFieldValue = TextFieldValue(
+                text = ui.searchQuery,
+                selection = TextRange(ui.searchQuery.length),
+            )
+        }
+    }
+
+    val activeGhostSuffix = if (textFieldValue.text.isNotEmpty()) ui.searchInlineSuffix else ""
 
     Column(
         modifier = Modifier
@@ -87,7 +139,7 @@ fun SearchScreen(
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
         )
 
-        // Apple frosted pill search bar
+        // Apple frosted pill search bar with inline ghost completion
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -107,7 +159,7 @@ fun SearchScreen(
             )
             Spacer(Modifier.width(10.dp))
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (ui.searchQuery.isEmpty()) {
+                if (textFieldValue.text.isEmpty()) {
                     Text(
                         text = "Brani, artisti, album, playlist…",
                         style = MaterialTheme.typography.bodyLarge,
@@ -115,11 +167,18 @@ fun SearchScreen(
                     )
                 }
                 BasicTextField(
-                    value = ui.searchQuery,
-                    onValueChange = onQueryChange,
+                    value = textFieldValue,
+                    onValueChange = { next ->
+                        val textChanged = next.text != textFieldValue.text
+                        textFieldValue = next
+                        if (textChanged) onQueryChange(next.text)
+                    },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MusikColors.Text1),
                     cursorBrush = SolidColor(accent),
+                    visualTransformation = remember(activeGhostSuffix) {
+                        ghostCompletionTransformation(activeGhostSuffix, MusikColors.Text3)
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
                         onSearch = {
@@ -129,6 +188,26 @@ fun SearchScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            if (activeGhostSuffix.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MusikColors.Surface1)
+                        .border(1.dp, MusikColors.Stroke, RoundedCornerShape(8.dp))
+                        .clickable {
+                            keyboard?.hide()
+                            onAcceptInline()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "→",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MusikColors.Text2,
+                    )
+                }
             }
             if (ui.searchQuery.isNotEmpty()) {
                 IconButton(
@@ -169,25 +248,30 @@ fun SearchScreen(
             }
         }
 
+        val displaySuggestions = remember(ui.searchSuggestions, ui.searchQuery) {
+            val trimmed = ui.searchQuery.trim()
+            ui.searchSuggestions
+                .filter { it.isNotBlank() && !it.equals(trimmed, ignoreCase = true) }
+                .take(8)
+        }
+        val isIdle = ui.searchQuery.isBlank() && ui.searchResults == null
+        val hasLivePreview = ui.searchResults != null ||
+            ui.searchSuggestionItems.isNotEmpty() ||
+            displaySuggestions.isNotEmpty()
+
         when {
-            ui.searchLoading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
-                }
-            }
-            ui.searchError != null -> {
-                CenterMessage(text = "Errore ricerca: ${ui.searchError}", buttonLabel = "Riprova", onAction = onSubmit)
-            }
-            ui.searchResults == null -> {
-                // Recent search history
+            isIdle -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = bottomPadding + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (ui.searchHistory.isNotEmpty()) {
                         item {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -204,29 +288,74 @@ fun SearchScreen(
                                 }
                             }
                         }
-                        items(ui.searchHistory) { q ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onQueryChange(q)
-                                        onSubmit()
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(
-                                    imageVector = MusikIcons.Search,
-                                    contentDescription = null,
-                                    tint = MusikColors.Text3,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(text = q, style = MaterialTheme.typography.bodyLarge, color = MusikColors.Text1)
+                                items(ui.searchHistory, key = { "hist-$it" }) { q ->
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(MusikColors.Surface1)
+                                            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                keyboard?.hide()
+                                                onAcceptSuggestion(q)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = MusikIcons.Search,
+                                            contentDescription = null,
+                                            tint = MusikColors.Text3,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = q,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MusikColors.Text1,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
                         }
-                    } else {
+                        item { Spacer(Modifier.height(8.dp)) }
+                    }
+
+                    if (ui.recentTracks.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "ASCOLTATI DI RECENTE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = MusikColors.Text3,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
+                        itemsIndexed(
+                            items = ui.recentTracks.take(15),
+                            key = { idx, track -> "recent-${track.id}-$idx" },
+                        ) { _, track ->
+                            TrackRowItem(
+                                track = track,
+                                isPlaying = track.id == currentTrackId,
+                                isLiked = track.id in ui.likedIds,
+                                onPlay = {
+                                    keyboard?.hide()
+                                    onPlayTrack(track)
+                                },
+                                onToggleLike = { onToggleLike(track) },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                    } else if (ui.searchHistory.isEmpty()) {
                         item {
                             Box(
                                 modifier = Modifier
@@ -244,108 +373,215 @@ fun SearchScreen(
                     }
                 }
             }
+
+            ui.searchLoading && !hasLivePreview -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
+                }
+            }
+
+            ui.searchError != null && !hasLivePreview -> {
+                CenterMessage(text = "Errore ricerca: ${ui.searchError}", buttonLabel = "Riprova", onAction = onSubmit)
+            }
+
             else -> {
                 val sr = ui.searchResults
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    sr.topResult?.let { top ->
-                        item {
-                            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                Text(
-                                    text = "Risultato migliore",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = MusikColors.Text1,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(MusikColors.SurfaceRaised)
-                                        .border(1.dp, MusikColors.Stroke, RoundedCornerShape(16.dp))
-                                        .clickable { onOpenItem(top) }
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    MusikArtwork(
-                                        url = top.thumb,
-                                        contentDescription = top.title,
-                                        decodePx = 180,
-                                        shape = if (top.isArtist) RoundedCornerShape(36.dp) else RoundedCornerShape(12.dp),
-                                        modifier = Modifier.size(68.dp),
-                                    )
-                                    Spacer(Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = top.title,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = MusikColors.Text1,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
+                val instantTop = sr?.topResult ?: ui.searchSuggestionItems.firstOrNull()
+                val instantTracks = sr?.tracks ?: ui.searchSuggestionItems
+                    .filterIsInstance<ShelfItemUi.TrackItem>()
+                    .map { it.track }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (ui.searchLoading) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp),
+                            color = accent,
+                            trackColor = Color.Transparent,
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (displaySuggestions.isNotEmpty()) {
+                            if (instantTop == null && instantTracks.isEmpty()) {
+                                items(displaySuggestions, key = { "sug-row-$it" }) { term ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                keyboard?.hide()
+                                                onAcceptSuggestion(term)
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = MusikIcons.Search,
+                                            contentDescription = null,
+                                            tint = MusikColors.Text3,
+                                            modifier = Modifier.size(16.dp),
                                         )
-                                        Spacer(Modifier.height(2.dp))
+                                        Spacer(Modifier.width(12.dp))
                                         Text(
-                                            text = top.subtitle,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MusikColors.Text2,
+                                            text = term,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MusikColors.Text1,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                    }
+                                }
+                            } else {
+                                item {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        items(displaySuggestions, key = { "sug-chip-$it" }) { term ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(MusikColors.Surface1)
+                                                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(999.dp))
+                                                    .clickable {
+                                                        keyboard?.hide()
+                                                        onAcceptSuggestion(term)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = MusikIcons.Search,
+                                                    contentDescription = null,
+                                                    tint = MusikColors.Text3,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = term,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MusikColors.Text2,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    if (sr.tracks.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Brani",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = MusikColors.Text1,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
+                        instantTop?.let { top ->
+                            item {
+                                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    Text(
+                                        text = "Risultato migliore",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MusikColors.Text1,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MusikColors.SurfaceRaised)
+                                            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(16.dp))
+                                            .clickable {
+                                                keyboard?.hide()
+                                                onOpenItem(top)
+                                            }
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        MusikArtwork(
+                                            url = top.thumb,
+                                            contentDescription = top.title,
+                                            decodePx = 180,
+                                            shape = if (top.isArtist) RoundedCornerShape(36.dp) else RoundedCornerShape(12.dp),
+                                            modifier = Modifier.size(68.dp),
+                                        )
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = top.title,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = MusikColors.Text1,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = top.subtitle,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MusikColors.Text2,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        items(sr.tracks, key = { it.id }) { track ->
-                            TrackRowItem(
-                                track = track,
-                                isPlaying = track.id == currentTrackId,
-                                isLiked = track.id in ui.likedIds,
-                                onPlay = { onPlayTrack(track) },
-                                onToggleLike = { onToggleLike(track) },
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            )
-                        }
-                    }
 
-                    if (sr.albums.isNotEmpty()) {
-                        item {
-                            CardCarousel(
-                                title = "Album",
-                                items = sr.albums.map { ShelfItemUi.AlbumItem(it) },
-                                onOpenItem = onOpenItem,
-                            )
+                        if (instantTracks.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "Brani",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MusikColors.Text1,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
+                            itemsIndexed(
+                                items = instantTracks,
+                                key = { idx, track -> "sr-${track.id}-$idx" },
+                            ) { _, track ->
+                                TrackRowItem(
+                                    track = track,
+                                    isPlaying = track.id == currentTrackId,
+                                    isLiked = track.id in ui.likedIds,
+                                    onPlay = {
+                                        keyboard?.hide()
+                                        onPlayTrack(track)
+                                    },
+                                    onToggleLike = { onToggleLike(track) },
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                )
+                            }
                         }
-                    }
-                    if (sr.artists.isNotEmpty()) {
-                        item {
-                            CardCarousel(
-                                title = "Artisti",
-                                items = sr.artists.map { ShelfItemUi.ArtistItem(it) },
-                                onOpenItem = onOpenItem,
-                            )
+
+                        if (sr != null && sr.albums.isNotEmpty()) {
+                            item {
+                                CardCarousel(
+                                    title = "Album",
+                                    items = sr.albums.map { ShelfItemUi.AlbumItem(it) },
+                                    onOpenItem = onOpenItem,
+                                )
+                            }
                         }
-                    }
-                    if (sr.playlists.isNotEmpty()) {
-                        item {
-                            CardCarousel(
-                                title = "Playlist",
-                                items = sr.playlists.map { ShelfItemUi.PlaylistItem(it) },
-                                onOpenItem = onOpenItem,
-                            )
+                        if (sr != null && sr.artists.isNotEmpty()) {
+                            item {
+                                CardCarousel(
+                                    title = "Artisti",
+                                    items = sr.artists.map { ShelfItemUi.ArtistItem(it) },
+                                    onOpenItem = onOpenItem,
+                                )
+                            }
+                        }
+                        if (sr != null && sr.playlists.isNotEmpty()) {
+                            item {
+                                CardCarousel(
+                                    title = "Playlist",
+                                    items = sr.playlists.map { ShelfItemUi.PlaylistItem(it) },
+                                    onOpenItem = onOpenItem,
+                                )
+                            }
                         }
                     }
                 }

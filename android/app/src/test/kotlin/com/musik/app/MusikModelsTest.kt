@@ -3,6 +3,7 @@ package com.musik.app
 import com.musik.app.data.LyricLine
 import com.musik.app.data.RemoteState
 import com.musik.app.data.Track
+import com.musik.app.data.computeInlineCompletionSuffix
 import com.musik.app.data.findActiveLyricLine
 import com.musik.app.data.formatDurationMs
 import com.musik.app.data.resizeGoogleThumb
@@ -70,5 +71,25 @@ class MusikModelsTest {
         assertTrue(encoded.contains("\"kind\":\"Song\""))
         assertTrue(encoded.contains("\"album\":null"))
         assertTrue(encoded.contains("\"duration_s\":0"))
+    }
+
+    @Test
+    fun testComputeInlineCompletionSuffix() {
+        assertEquals(
+            "ychop",
+            computeInlineCompletionSuffix("full", listOf("other", "fullychop", "full moon")),
+        )
+        assertEquals(
+            " moon",
+            computeInlineCompletionSuffix("Full", listOf("full moon")),
+        )
+        assertEquals(
+            "",
+            computeInlineCompletionSuffix("full", listOf("full", "ab")),
+        )
+        assertEquals(
+            "",
+            computeInlineCompletionSuffix("   ", listOf("fullychop")),
+        )
     }
 }

@@ -43,6 +43,9 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     @Volatile
     var onDismissBackgroundIsland: (() -> Unit)? = null
 
+    @Volatile
+    var onShowBackgroundIslandIfPlaying: (() -> Unit)? = null
+
     val repository: MusikRepository by lazy { MusikRepository() }
 
     val playbackManager: PlaybackManager by lazy {
@@ -60,9 +63,12 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     }
 
     fun setAppForeground(foreground: Boolean) {
+        val wasForeground = isAppInForeground
         isAppInForeground = foreground
         if (foreground) {
             onDismissBackgroundIsland?.invoke()
+        } else if (wasForeground) {
+            onShowBackgroundIslandIfPlaying?.invoke()
         }
         playbackManager.setUiVisible(foreground)
     }
