@@ -2,6 +2,7 @@ package com.musik.app.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -179,6 +180,10 @@ class PlaybackManager(
 
     fun attach() {
         if (controllerFuture != null) return
+        // Ensure `startRequested = true` so Android ALWAYS delivers `onTaskRemoved()` on Recents swipe
+        runCatching {
+            context.startService(Intent(context, MusikPlaybackService::class.java))
+        }
         val token = SessionToken(context, ComponentName(context, MusikPlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         controllerFuture = future

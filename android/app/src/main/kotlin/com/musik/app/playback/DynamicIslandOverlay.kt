@@ -86,7 +86,11 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
     }
 
     fun dismissImmediate() {
-        mainHandler.post { teardownImmediate() }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            teardownImmediate()
+        } else {
+            mainHandler.post { teardownImmediate() }
+        }
     }
 
     private fun ensureVisualWindowContext(): Pair<Context, WindowManager>? {

@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -40,12 +41,16 @@ import com.musik.app.MusikApplication
 class MusikPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus: Boolean = false
     private var offloadCurrentlyEnabled: Boolean = true
     private var lastIslandMediaId: String? = null
     private var islandOverlay: DynamicIslandOverlay? = null
+
+    @Volatile
+    private var isShuttingDown: Boolean = false
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         val player = mediaSession?.player ?: return@OnAudioFocusChangeListener
@@ -91,26 +96,29 @@ class MusikPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val exoPlayer = ExoPlayer.Builder(this)
+        val exo = ExoPlayer.Builder(this)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        exoPlayer = exo
 
-        applyTrackParams(exoPlayer, allowOffload = !isVoiceCallActive())
+        applyTrackParams(exo, allowOffload = !isVoiceCallActive())
 
-        exoPlayer.addListener(object : Player.Listener {
+        exo.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (isShuttingDown) return
                 if (playWhenReady) {
-                    applyTrackParams(exoPlayer, allowOffload = !isVoiceCallActive())
+                    applyTrackParams(exo, allowOffload = !isVoiceCallActive())
                     requestPoliteAudioFocus()
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (isShuttingDown) return
                 val id = mediaItem?.mediaId ?: return
-                applyTrackParams(exoPlayer, allowOffload = !isVoiceCallActive())
+                applyTrackParams(exo, allowOffload = !isVoiceCallActive())
                 if (id != lastIslandMediaId) {
                     lastIslandMediaId = id
                     if (!app.isAppInForeground) {
@@ -126,7 +134,7 @@ class MusikPlaybackService : MediaSessionService() {
         })
 
         // Wrap ExoPlayer so Notification, Lockscreen & Bluetooth Next/Previous drive our real queue
-        val sessionPlayer = MusikSessionPlayer(exoPlayer, app.playbackManager)
+        val sessionPlayer = MusikSessionPlayer(exo, app.playbackManager)
 
         val openAppIntent = PendingIntent.getActivity(
             this,
@@ -140,6 +148,16 @@ class MusikPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(openAppIntent)
             .build()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (isShuttingDown) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        super.onStartCommand(intent, flags, startId)
+        // Never restart automatically if the user swipes Musik away from Recents
+        return START_NOT_STICKY
     }
 
     private fun isVoiceCallActive(): Boolean {
@@ -206,34 +224,48 @@ class MusikPlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
-        mediaSession
+        if (isShuttingDown) null else mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(TAG, "onTaskRemoved: tearing down playback, notification, and Musik process")
+        isShuttingDown = true
+
         val app = applicationContext as? MusikApplication
         app?.setAppForeground(false)
         app?.onDismissBackgroundIsland = null
 
-        // Swipe-away from Recents: cleanly stop playback, notification, overlay, and kill all Musik processes
         islandOverlay?.dismissImmediate()
         islandOverlay = null
-        app?.playbackManager?.shutdownForTaskRemoval()
         abandonAudioFocus()
 
-        mediaSession?.run {
+        exoPlayer?.let { exo ->
             runCatching {
-                player.pause()
-                player.stop()
-                player.clearMediaItems()
-                player.release()
+                exo.playWhenReady = false
+                exo.pause()
+                exo.stop()
+                exo.clearMediaItems()
             }
-            runCatching { release() }
+        }
+
+        mediaSession?.let { session ->
+            runCatching { removeSession(session) }
+            runCatching { session.release() }
         }
         mediaSession = null
 
+        exoPlayer?.let { exo ->
+            runCatching { exo.release() }
+        }
+        exoPlayer = null
+
+        app?.playbackManager?.shutdownForTaskRemoval()
+
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { NotificationManagerCompat.from(this).cancelAll() }
         stopSelf()
 
-        // Allow ActivityManager to process stopForeground/stopSelf cleanly before terminating PID
+        // Allow Binder/ActivityManager calls (removeSession + cancelAll + stopForeground + stopSelf)
+        // to flush cleanly before killing the PID so zero audio, notification, or process remains.
         Handler(Looper.getMainLooper()).postDelayed(
             { Process.killProcess(Process.myPid()) },
             150L,
@@ -241,16 +273,23 @@ class MusikPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        isShuttingDown = true
         val app = applicationContext as? MusikApplication
         app?.onDismissBackgroundIsland = null
         islandOverlay?.dismissImmediate()
         islandOverlay = null
         abandonAudioFocus()
-        mediaSession?.run {
-            player.release()
-            release()
+        mediaSession?.let { session ->
+            runCatching { removeSession(session) }
+            runCatching { session.release() }
         }
         mediaSession = null
+        exoPlayer?.let { exo ->
+            runCatching { exo.release() }
+        }
+        exoPlayer = null
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { NotificationManagerCompat.from(this).cancelAll() }
         super.onDestroy()
     }
 
