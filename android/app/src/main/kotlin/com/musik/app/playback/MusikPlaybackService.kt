@@ -6,6 +6,9 @@ import android.content.Intent
 import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -208,13 +211,33 @@ class MusikPlaybackService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         val app = applicationContext as? MusikApplication
         app?.setAppForeground(false)
-        val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
-        } else {
-            // Option A: Keep playing entire queue + background Dynamic Island, reclaim UI/native RAM
-            app?.trimMemoryNow()
+        app?.onDismissBackgroundIsland = null
+
+        // Swipe-away from Recents: cleanly stop playback, notification, overlay, and kill all Musik processes
+        islandOverlay?.dismissImmediate()
+        islandOverlay = null
+        app?.playbackManager?.shutdownForTaskRemoval()
+        abandonAudioFocus()
+
+        mediaSession?.run {
+            runCatching {
+                player.pause()
+                player.stop()
+                player.clearMediaItems()
+                player.release()
+            }
+            runCatching { release() }
         }
+        mediaSession = null
+
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+
+        // Allow ActivityManager to process stopForeground/stopSelf cleanly before terminating PID
+        Handler(Looper.getMainLooper()).postDelayed(
+            { Process.killProcess(Process.myPid()) },
+            150L,
+        )
     }
 
     override fun onDestroy() {

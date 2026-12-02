@@ -320,6 +320,21 @@ class PlaybackManager(
         controller?.pause()
     }
 
+    /** Called when the user swipes Musik away from Recents: stops all coroutines & resets state. */
+    fun shutdownForTaskRemoval() {
+        uiVisible = false
+        stopPositionPolling()
+        cancelBackgroundTimers()
+        playJob?.cancel()
+        lyricsJob?.cancel()
+        pendingPlayback = null
+        controller?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        controller = null
+        _state.value = LocalPlaybackState()
+    }
+
     fun seekTo(ms: Long) {
         val clamped = ms.coerceAtLeast(0L)
         controller?.seekTo(clamped)
