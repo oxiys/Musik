@@ -45,7 +45,6 @@ class MusikPlaybackService : MediaSessionService() {
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus: Boolean = false
-    private var offloadCurrentlyEnabled: Boolean = true
     private var lastIslandMediaId: String? = null
     private var islandOverlay: DynamicIslandOverlay? = null
 
@@ -104,13 +103,22 @@ class MusikPlaybackService : MediaSessionService() {
             .build()
         exoPlayer = exo
 
-        applyTrackParams(exo, allowOffload = !isVoiceCallActive())
+        // Disable hardware COMPRESS_OFFLOAD and video tracks:
+        // Pixel Tensor audioserver repeatedly invalidates (-32 EPIPE) offload HE-AAC/AAC AudioTracks
+        // causing an infinite start->invalidate->recreate loop. Standard PCM decode avoids this completely.
+        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+            .build()
+        exo.trackSelectionParameters = exo.trackSelectionParameters
+            .buildUpon()
+            .setAudioOffloadPreferences(offloadPrefs)
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
 
         exo.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (isShuttingDown) return
                 if (playWhenReady) {
-                    applyTrackParams(exo, allowOffload = !isVoiceCallActive())
                     requestPoliteAudioFocus()
                 }
             }
@@ -118,7 +126,6 @@ class MusikPlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (isShuttingDown) return
                 val id = mediaItem?.mediaId ?: return
-                applyTrackParams(exo, allowOffload = !isVoiceCallActive())
                 if (id != lastIslandMediaId) {
                     lastIslandMediaId = id
                     if (!app.isAppInForeground) {
@@ -158,39 +165,6 @@ class MusikPlaybackService : MediaSessionService() {
         super.onStartCommand(intent, flags, startId)
         // Never restart automatically if the user swipes Musik away from Recents
         return START_NOT_STICKY
-    }
-
-    private fun isVoiceCallActive(): Boolean {
-        val mode = audioManager?.mode ?: AudioManager.MODE_NORMAL
-        return mode == AudioManager.MODE_IN_COMMUNICATION ||
-            mode == AudioManager.MODE_IN_CALL ||
-            mode == AudioManager.MODE_RINGTONE
-    }
-
-    @OptIn(UnstableApi::class)
-    private fun applyTrackParams(player: ExoPlayer, allowOffload: Boolean) {
-        if (offloadCurrentlyEnabled == allowOffload &&
-            player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
-        ) {
-            return
-        }
-        offloadCurrentlyEnabled = allowOffload
-        val offloadMode = if (allowOffload) {
-            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-        } else {
-            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
-        }
-        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(offloadMode)
-            .setIsGaplessSupportRequired(false)
-            .setIsSpeedChangeSupportRequired(false)
-            .build()
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .setAudioOffloadPreferences(offloadPrefs)
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-            .build()
-        Log.i(TAG, "AudioOffload enabled=$allowOffload (callMode=${audioManager?.mode})")
     }
 
     private fun requestPoliteAudioFocus() {

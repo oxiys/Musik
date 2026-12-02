@@ -1,5 +1,6 @@
 package com.musik.app.data
 
+import android.util.Log
 import com.musik.app.core.MusikNative
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +14,8 @@ class MusikRepository {
         ignoreUnknownKeys = true
         isLenient = true
         coerceInputValues = true
+        // Essential when passing @Serializable Kotlin objects (Track, SavedCollection) to Rust serde
+        encodeDefaults = true
     }
 
     private suspend inline fun <reified T> rpc(
@@ -24,8 +27,12 @@ class MusikRepository {
         if (env.ok && env.data != null) {
             env.data
         } else {
-            error(env.error ?: "Errore sconosciuto ($method)")
+            val msg = env.error ?: "Errore sconosciuto ($method)"
+            Log.w("MusikRepo", "RPC '$method' returned error: $msg")
+            error(msg)
         }
+    }.onFailure { err ->
+        Log.w("MusikRepo", "RPC '$method' failed: ${err.message}")
     }
 
     private fun decodeShelfItem(obj: JsonObject): ShelfItemUi? {

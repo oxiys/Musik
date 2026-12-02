@@ -93,6 +93,18 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     init {
         playback.attach()
         bootstrap()
+        viewModelScope.launch {
+            var first = true
+            playback.historyRevision.collect {
+                if (first) {
+                    first = false
+                } else {
+                    repo.recentTracks().onSuccess { tracks ->
+                        _ui.update { it.copy(recentTracks = tracks) }
+                    }
+                }
+            }
+        }
     }
 
     private fun bootstrap() {

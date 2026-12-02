@@ -39,13 +39,15 @@ impl From<&str> for TrackId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ArtistRef {
     pub id: Option<String>,
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AlbumRef {
     pub id: Option<String>,
     pub title: String,
@@ -81,6 +83,7 @@ impl TrackKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Track {
     pub id: TrackId,
     pub title: String,
@@ -90,6 +93,21 @@ pub struct Track {
     pub thumb: String,
     pub explicit: bool,
     pub kind: TrackKind,
+}
+
+impl Default for Track {
+    fn default() -> Self {
+        Self {
+            id: TrackId::new(""),
+            title: String::new(),
+            artists: Vec::new(),
+            album: None,
+            duration_s: 0,
+            thumb: String::new(),
+            explicit: false,
+            kind: TrackKind::default(),
+        }
+    }
 }
 
 impl Track {
@@ -448,7 +466,8 @@ pub struct LocalPlaylist {
     pub track_count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SavedCollection {
     pub yt_id: String,
     pub kind: String,

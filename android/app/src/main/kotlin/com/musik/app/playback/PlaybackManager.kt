@@ -64,6 +64,9 @@ class PlaybackManager(
     private val _state = MutableStateFlow(LocalPlaybackState())
     val state: StateFlow<LocalPlaybackState> = _state.asStateFlow()
 
+    private val _historyRevision = MutableStateFlow(0L)
+    val historyRevision: StateFlow<Long> = _historyRevision.asStateFlow()
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var pendingPlayback: Pair<MediaItem, Long>? = null
@@ -567,10 +570,8 @@ class PlaybackManager(
                     }
 
                     val cur = _state.value.currentTrack
-                    if (cur != null && listenedAccumMs >= 10_000L && loggedHistoryTrackId != cur.id) {
-                        loggedHistoryTrackId = cur.id
-                        val secs = (listenedAccumMs / 1000L).toInt()
-                        scope.launch(Dispatchers.IO) { repo.recordPlay(cur, secs) }
+                    if (cur != null && listenedAccumMs >= HISTORY_MIN_MS && loggedHistoryTrackId != cur.id) {
+                        logPlayHistory(cur, (listenedAccumMs / 1000L).toInt().coerceAtLeast(1))
                     }
 
                     if (dur > 20_000L && (dur - pos) <= 20_000L) {
@@ -600,12 +601,11 @@ class PlaybackManager(
         val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durMs
 
         if (loggedHistoryTrackId != cur.id) {
-            val remainingForHistory = (10_000L - listenedAccumMs).coerceAtLeast(1_000L)
+            val remainingForHistory = (HISTORY_MIN_MS - listenedAccumMs).coerceAtLeast(1_000L)
             bgHistoryJob = scope.launch {
                 delay(remainingForHistory)
                 if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id && loggedHistoryTrackId != cur.id) {
-                    loggedHistoryTrackId = cur.id
-                    scope.launch(Dispatchers.IO) { repo.recordPlay(cur, 10) }
+                    logPlayHistory(cur, (HISTORY_MIN_MS / 1000L).toInt())
                 }
             }
         }
@@ -628,6 +628,23 @@ class PlaybackManager(
         bgPrefetchJob = null
     }
 
+    private fun logPlayHistory(track: Track, listenedS: Int) {
+        if (loggedHistoryTrackId == track.id) return
+        loggedHistoryTrackId = track.id
+        scope.launch(Dispatchers.IO) {
+            repo.recordPlay(track, listenedS)
+                .onSuccess {
+                    _historyRevision.update { it + 1L }
+                }
+                .onFailure { err ->
+                    Log.w(TAG, "recordPlay failed for ${track.id}: ${err.message}")
+                    if (_state.value.currentTrack?.id == track.id && loggedHistoryTrackId == track.id) {
+                        loggedHistoryTrackId = null
+                    }
+                }
+        }
+    }
+
     private fun maybePrefetchNext() {
         val st = _state.value
         val nextTrack = st.queue.getOrNull(st.currentIndex + 1) ?: return
@@ -640,5 +657,6 @@ class PlaybackManager(
 
     companion object {
         private const val TAG = "MusikPlayback"
+        private const val HISTORY_MIN_MS = 5_000L
     }
 }

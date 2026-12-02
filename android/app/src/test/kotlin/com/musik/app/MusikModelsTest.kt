@@ -2,6 +2,7 @@ package com.musik.app
 
 import com.musik.app.data.LyricLine
 import com.musik.app.data.RemoteState
+import com.musik.app.data.Track
 import com.musik.app.data.findActiveLyricLine
 import com.musik.app.data.formatDurationMs
 import com.musik.app.data.resizeGoogleThumb
@@ -55,5 +56,19 @@ class MusikModelsTest {
         assertTrue(st.isPlaying)
         assertEquals(42000L, st.posMs)
         assertTrue(st.shuffle)
+    }
+
+    @Test
+    fun testTrackEncodeDefaultsIncludesRustRequiredFields() {
+        val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+        val track = Track(id = "abc123", title = "Test")
+        val encoded = json.encodeToString(Track.serializer(), track)
+        assertTrue(encoded.contains("\"explicit\":false"))
+        assertTrue(encoded.contains("\"kind\":\"Song\""))
+        assertTrue(encoded.contains("\"album\":null"))
+        assertTrue(encoded.contains("\"duration_s\":0"))
     }
 }
