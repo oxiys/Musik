@@ -9,7 +9,7 @@ pub fn extract_accent(rgba: &[u8], width: u32, height: u32, dark_theme: bool) ->
     }
 
     let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(pixel_count);
-    for chunk in rgba.chunks_exact(4).take(pixel_count) {
+    for chunk in rgba.as_chunks::<4>().0.iter().take(pixel_count) {
         if chunk[3] >= 128 {
             pixels.push([chunk[0], chunk[1], chunk[2]]);
         }

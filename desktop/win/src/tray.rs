@@ -96,7 +96,11 @@ mod tests {
             (MUSIK_TRAY_ICON_SIZE * MUSIK_TRAY_ICON_SIZE * 4) as usize
         );
         assert!(
-            MUSIK_TRAY_ICON_RGBA.chunks_exact(4).any(|px| px[3] > 200),
+            MUSIK_TRAY_ICON_RGBA
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|px| px[3] > 200),
             "tray icon must have visible opaque pixels"
         );
     }

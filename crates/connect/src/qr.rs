@@ -115,6 +115,6 @@ mod tests {
         // Top-left corner must be white quiet zone
         assert_eq!(&rgba[0..4], &[0xFF, 0xFF, 0xFF, 0xFF]);
         // Must contain dark finder-pattern pixels
-        assert!(rgba.chunks_exact(4).any(|px| px[0] < 0x30));
+        assert!(rgba.as_chunks::<4>().0.iter().any(|px| px[0] < 0x30));
     }
 }
