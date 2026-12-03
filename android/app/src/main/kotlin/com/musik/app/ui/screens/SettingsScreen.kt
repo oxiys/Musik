@@ -413,7 +413,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = stringResource(R.string.settings_version, "0.1.3"),
+                            text = stringResource(R.string.settings_version, "0.1.4"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MusikColors.Text3,
                         )

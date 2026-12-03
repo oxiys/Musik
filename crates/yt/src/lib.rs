@@ -283,17 +283,24 @@ impl YtClient {
             r
         };
 
-        // Probe exact chunk 0 (only reads response headers, does not download body)
+        // Probe exact chunk 0 and confirm upstream yields actual audio payload bytes (not an empty 200/206)
         let first_end = total_len
             .map(|len| len.saturating_sub(1).min(524_287))
             .unwrap_or(65_535);
-        let c0_resp = build_chunk_req(0, first_end, 1)
+        let mut c0_resp = build_chunk_req(0, first_end, 1)
             .send()
             .await
             .map_err(|e| format!("rete chunk 0: {e}"))?;
         let c0_status = c0_resp.status().as_u16();
         if c0_status != 200 && c0_status != 206 {
             return Err(format!("CDN HTTP {c0_status} (chunk 0 range)"));
+        }
+        let first_bytes = c0_resp
+            .chunk()
+            .await
+            .map_err(|e| format!("rete body chunk 0: {e}"))?;
+        if first_bytes.as_ref().is_none_or(|b| b.is_empty()) {
+            return Err(String::from("CDN empty body on chunk 0"));
         }
         drop(c0_resp);
 
@@ -403,11 +410,11 @@ impl YtClient {
 
         // 2. Resilient fallback: progressive AAC stream (itag 18) when adaptive streams are
         // PO-token gated mid-track. libmpv runs with `vid=no video=no` (demuxes audio track only).
-        for muxed in player
-            .video_streams
-            .iter()
-            .filter(|v| v.url.as_deref().is_some_and(|u| !u.is_empty()))
-        {
+        for muxed in player.video_streams.iter().filter(|v| {
+            v.url.as_deref().is_some_and(|u| {
+                !u.is_empty() && !u.contains(".m3u8") && !u.contains("manifest.googlevideo.com")
+            })
+        }) {
             let url = muxed.url.as_deref().unwrap_or_default();
             match self.verify_stream_url(url, ua.as_deref()).await {
                 Ok((_, probed_len)) => {
@@ -487,12 +494,12 @@ impl StreamResolver for YtClient {
                 }
             }
 
-            // ---- Level 2: Alternate InnerTube clients (AndroidVr, Ios, Tv, Android, Desktop) ----
+            // ---- Level 2: Alternate InnerTube clients (AndroidVr, Android, Tv, Ios, Desktop) ----
             for ct in [
                 ClientType::AndroidVr,
-                ClientType::Ios,
-                ClientType::Tv,
                 ClientType::Android,
+                ClientType::Tv,
+                ClientType::Ios,
                 ClientType::Desktop,
             ] {
                 match self

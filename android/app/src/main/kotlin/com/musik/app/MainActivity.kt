@@ -20,7 +20,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -143,15 +147,23 @@ class MainActivity : ComponentActivity() {
 
             MusikTheme {
                 val hasMiniPlayer = playback.currentTrack != null
-                val bottomOverlayPad = if (hasMiniPlayer) 142.dp else 78.dp
+                val contentBottomPad = if (hasMiniPlayer) 76.dp else 12.dp
+                val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val snackbarBottomPad = navBottomPad + if (hasMiniPlayer) 144.dp else 80.dp
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MusikColors.BgBase),
                 ) {
-                    // Active Main Tab
-                    when (ui.activeTab) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        ) {
+                            // Active Main Tab
+                            when (ui.activeTab) {
                         "home" -> HomeScreen(
                             ui = ui,
                             pcConnected = connectState.isConnected,
@@ -161,7 +173,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenItem = vm::openShelfItem,
                             onOpenSettings = { vm.openSettings(true) },
-                            bottomPadding = bottomOverlayPad,
+                            bottomPadding = contentBottomPad,
                         )
                         "search" -> SearchScreen(
                             ui = ui,
@@ -179,7 +191,7 @@ class MainActivity : ComponentActivity() {
                             onToggleLike = vm::toggleLike,
                             onToggleDownload = vm::toggleDownload,
                             onRemoveRecent = vm::removeRecentTrack,
-                            bottomPadding = bottomOverlayPad,
+                            bottomPadding = contentBottomPad,
                         )
                         "library" -> LibraryScreen(
                             ui = ui,
@@ -194,7 +206,7 @@ class MainActivity : ComponentActivity() {
                             onDeletePlaylist = vm::deletePlaylist,
                             onRemoveRecent = vm::removeRecentTrack,
                             onOpenDetail = vm::openDetail,
-                            bottomPadding = bottomOverlayPad,
+                            bottomPadding = contentBottomPad,
                         )
                         "connect" -> ConnectScreen(
                             connectState = connectState,
@@ -205,7 +217,7 @@ class MainActivity : ComponentActivity() {
                             onScanQr = ::launchQrScanner,
                             onHandoffPcToPhone = vm::handoffPcToPhone,
                             onHandoffPhoneToPc = vm::handoffPhoneToPc,
-                            bottomPadding = bottomOverlayPad,
+                            bottomPadding = contentBottomPad,
                         )
                     }
 
@@ -224,7 +236,7 @@ class MainActivity : ComponentActivity() {
                             onToggleSave = vm::toggleSaveCurrentCollection,
                             onOpenItem = vm::openShelfItem,
                             onRemoveLocalTrack = vm::removeTrackFromLocalPlaylist,
-                            bottomPadding = bottomOverlayPad,
+                            bottomPadding = contentBottomPad,
                         )
                     }
 
@@ -250,26 +262,29 @@ class MainActivity : ComponentActivity() {
                                 vm.openSettings(false)
                                 vm.selectTab("connect")
                             },
-                            bottomPadding = bottomOverlayPad,
+                            bottomPadding = contentBottomPad,
                         )
                     }
 
-                    // Bottom Dock: Floating Mini-Player + MP3 Magnified Navigation Bar
-                    Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-                        playback.currentTrack?.let { track ->
-                            val dur = playback.durMs.coerceAtLeast(1L)
-                            val prog = (playback.posMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                            FloatingMiniPlayer(
-                                track = track,
-                                isPlaying = playback.isPlaying,
-                                isLoading = playback.isLoading,
-                                progress = prog,
-                                onOpenNowPlaying = { vm.openNowPlaying(true) },
-                                onTogglePlay = vm::togglePlayPause,
-                                onNext = vm::next,
-                            )
+                            // Floating Mini-Player docked cleanly above Bottom Nav Bar
+                            playback.currentTrack?.let { track ->
+                                val dur = playback.durMs.coerceAtLeast(1L)
+                                val prog = (playback.posMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                                Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                    FloatingMiniPlayer(
+                                        track = track,
+                                        isPlaying = playback.isPlaying,
+                                        isLoading = playback.isLoading,
+                                        progress = prog,
+                                        onOpenNowPlaying = { vm.openNowPlaying(true) },
+                                        onTogglePlay = vm::togglePlayPause,
+                                        onNext = vm::next,
+                                    )
+                                }
+                            }
                         }
 
+                        // Solid Bottom Navigation Bar occupying its own layout space
                         Mp3BottomNavBar(
                             tabs = listOf(
                                 NavTabItem("home", stringResource(R.string.nav_home), MusikIcons.Home),
@@ -315,7 +330,7 @@ class MainActivity : ComponentActivity() {
                         hostState = snackbarHost,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = bottomOverlayPad + 8.dp),
+                            .padding(bottom = snackbarBottomPad),
                     ) { data ->
                         Snackbar(
                             snackbarData = data,

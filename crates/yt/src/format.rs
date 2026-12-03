@@ -17,7 +17,11 @@ pub fn ordered_audio_streams<'a>(
 ) -> Vec<SelectedAudio<'a>> {
     let playable: Vec<&AudioStream> = streams
         .iter()
-        .filter(|s| s.url.as_deref().is_some_and(|u| !u.is_empty()))
+        .filter(|s| {
+            s.url.as_deref().is_some_and(|u| {
+                !u.is_empty() && !u.contains(".m3u8") && !u.contains("manifest.googlevideo.com")
+            })
+        })
         .collect();
 
     let mut ordered = Vec::with_capacity(playable.len());

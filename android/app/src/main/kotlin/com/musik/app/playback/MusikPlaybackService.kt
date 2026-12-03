@@ -20,12 +20,20 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.musik.app.MainActivity
 import com.musik.app.MusikApplication
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
+import java.util.concurrent.TimeUnit
 
 /**
  * Low-RAM, battery-optimized background audio service backed by AndroidX Media3:
@@ -103,7 +111,30 @@ class MusikPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val loopbackSafeHttp = app.sharedHttpClient.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .proxySelector(
+                object : ProxySelector() {
+                    override fun select(uri: URI?): List<Proxy> {
+                        val host = uri?.host.orEmpty()
+                        return if (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+                            listOf(Proxy.NO_PROXY)
+                        } else {
+                            ProxySelector.getDefault().select(uri)
+                        }
+                    }
+
+                    override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) = Unit
+                },
+            )
+            .build()
+
+        val dataSourceFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
+            .setUserAgent("Musik/0.1.3 (Android)")
+
         val exo = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(true)

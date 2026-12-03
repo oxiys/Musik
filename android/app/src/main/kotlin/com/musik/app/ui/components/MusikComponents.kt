@@ -399,17 +399,31 @@ fun Mp3BottomNavBar(
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MusikColors.SurfacePanel.copy(alpha = 0.96f))
-            .border(width = 0.5.dp, color = MusikColors.Stroke)
-            .navigationBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically,
+            .background(MusikColors.SurfacePanel)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
     ) {
-        tabs.forEach { tab ->
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(MusikColors.Stroke),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
             val selected = tab.id == selectedId
             val scale by animateFloatAsState(
                 targetValue = if (selected) 1.12f else 0.94f,
@@ -482,6 +496,7 @@ fun Mp3BottomNavBar(
                     )
                 }
             }
+        }
         }
     }
 }

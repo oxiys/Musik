@@ -134,21 +134,29 @@ class PlaybackManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            Log.e(TAG, "ExoPlayer error (${error.errorCodeName}): ${error.message}", error)
+            val rootCause = generateSequence<Throwable>(error.cause) { it.cause }.lastOrNull()
+            val detail = rootCause?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: error.errorCodeName
+            Log.e(TAG, "ExoPlayer error (${error.errorCodeName}): ${error.message} [$detail]", error)
             val cur = _state.value.currentTrack
             if (cur != null && retriedErrorTrackId != cur.id) {
                 retriedErrorTrackId = cur.id
                 val resumeMs = _state.value.posMs.takeIf { it > 1000L } ?: 0L
                 playTrackInternal(cur, startPosMs = resumeMs, bypassCache = true)
             } else {
+                val msg = buildString {
+                    append(error.localizedMessage ?: context.getString(R.string.stream_load_error))
+                    val causeMsg = rootCause?.message?.takeIf { it.isNotBlank() && it != error.localizedMessage }
+                    if (causeMsg != null) {
+                        append(" (")
+                        append(causeMsg.take(64))
+                        append(")")
+                    }
+                }
                 _state.update {
                     it.copy(
                         isLoading = false,
                         isPlaying = false,
-                        error = context.getString(
-                            R.string.playback_error,
-                            error.localizedMessage ?: context.getString(R.string.stream_load_error),
-                        ),
+                        error = context.getString(R.string.playback_error, msg),
                     )
                 }
             }
@@ -537,11 +545,16 @@ class PlaybackManager(
                 Log.i(TAG, "Resolved stream for ${track.id}: ${info.codecBadge} via ${info.source} -> ${info.playUrl}")
                 _state.update { it.copy(codecBadge = info.codecBadge) }
 
-                val cleanMime = info.mime
-                    .substringBefore(';')
-                    .substringBefore(" (")
-                    .trim()
-                    .takeIf { it.startsWith("audio/") || it.startsWith("video/") }
+                val isMuxed = info.mime.contains("(demux)")
+                val cleanMime = if (isMuxed) {
+                    null
+                } else {
+                    info.mime
+                        .substringBefore(';')
+                        .substringBefore(" (")
+                        .trim()
+                        .takeIf { it.startsWith("audio/") }
+                }
 
                 val mediaItem = MediaItem.Builder()
                     .setMediaId(track.id)
