@@ -15,6 +15,17 @@ pub fn ordered_audio_streams<'a>(
     streams: &'a [AudioStream],
     quality: AudioQuality,
 ) -> Vec<SelectedAudio<'a>> {
+    ordered_audio_streams_with_preference(streams, quality, false)
+}
+
+/// Like [`ordered_audio_streams`], with an optional `prefer_mp4` mode for offline downloads so
+/// Android `MediaStore.Audio.Media` (`Music/Musik`) receives native `.m4a` AAC streams (`140`/`139`)
+/// whenever available instead of WebM/Opus.
+pub fn ordered_audio_streams_with_preference<'a>(
+    streams: &'a [AudioStream],
+    quality: AudioQuality,
+    prefer_mp4: bool,
+) -> Vec<SelectedAudio<'a>> {
     let playable: Vec<&AudioStream> = streams
         .iter()
         .filter(|s| {
@@ -27,7 +38,16 @@ pub fn ordered_audio_streams<'a>(
     let mut ordered = Vec::with_capacity(playable.len());
     let mut used = vec![false; playable.len()];
 
-    for &wanted_itag in quality.preferred_itags() {
+    let preferred_itags: &[u32] = if prefer_mp4 {
+        match quality {
+            AudioQuality::High => &[140, 141, 139, 251, 250, 249],
+            AudioQuality::DataSaver => &[139, 140, 250, 249, 251],
+        }
+    } else {
+        quality.preferred_itags()
+    };
+
+    for &wanted_itag in preferred_itags {
         for (idx, s) in playable.iter().enumerate() {
             if !used[idx] && s.itag == wanted_itag {
                 used[idx] = true;
@@ -134,6 +154,9 @@ mod tests {
 
         let saver = select_best_audio_stream(&streams, AudioQuality::DataSaver).unwrap();
         assert_eq!(saver.itag, 250);
+
+        let mp4_high = ordered_audio_streams_with_preference(&streams, AudioQuality::High, true);
+        assert_eq!(mp4_high[0].itag, 140);
     }
 
     #[test]

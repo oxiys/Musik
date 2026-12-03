@@ -10,7 +10,7 @@ const BETTER_LYRICS_URL: &str = "https://lyrics-api.boidu.dev/getLyrics";
 const LRCLIB_BASE: &str = "https://lrclib.net";
 const SIMPMUSIC_UA: &str = "SimpMusicLyrics/1.0";
 const GLASSMUSIC_UA: &str = "Musik/0.1.0 (Windows; personal client)";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(7);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Error)]
 pub enum LyricsError {

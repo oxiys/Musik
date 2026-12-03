@@ -3,25 +3,53 @@ use glassmusic_core::{
 };
 use glassmusic_lyrics::{LyricsClient, parse_youtube_captions_xml};
 use glassmusic_store::Store;
-use glassmusic_yt::{Catalog, RangeProxy, StreamResolver, YtClient};
+use glassmusic_yt::{Catalog, RangeProxy, YtClient, build_mobile_http_builder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 use tokio::runtime::Runtime;
-use tracing::warn;
+use tracing::{info, warn};
 
-/// Global singleton holding the ultra-lightweight mobile Rust engine:
-/// 1 Tokio worker thread + 1 SQLite thread + local loopback RangeProxy.
+/// Global singleton holding the mobile Rust engine:
+/// 2 Tokio worker threads + 16 idle-expiring blocking threads (for parallel Android DNS lookups)
+/// + 1 SQLite thread + local loopback RangeProxy with hot-swappable HTTP pool.
 static ENGINE: OnceLock<Arc<MusikAndroidEngine>> = OnceLock::new();
+
+struct NetworkClients {
+    yt: YtClient,
+    lyrics: LyricsClient,
+}
 
 pub struct MusikAndroidEngine {
     rt: Runtime,
     store: Store,
-    yt: YtClient,
+    net: RwLock<NetworkClients>,
     proxy: RangeProxy,
-    lyrics: LyricsClient,
+    rp_dir: PathBuf,
+    lang: String,
+}
+
+fn build_android_http_client() -> Result<reqwest::Client, String> {
+    build_mobile_http_builder()
+        .timeout(Duration::from_secs(18))
+        .user_agent("Musik/0.1.5 (Android)")
+        .build()
+        .map_err(|e| format!("HTTP client init failed: {e}"))
+}
+
+fn is_transport_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("error sending request")
+        || lower.contains("connection reset")
+        || lower.contains("connection closed")
+        || lower.contains("broken pipe")
+        || lower.contains("unexpected eof")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("http error")
+        || lower.contains("network:")
 }
 
 #[derive(Debug, Serialize)]
@@ -53,10 +81,12 @@ fn err_json(msg: impl Into<String>) -> String {
 
 impl MusikAndroidEngine {
     /// Initializes the shared Rust engine inside `data_dir` (e.g. Android `context.filesDir`).
-    /// Configured strictly for mobile RAM & battery budgets:
-    /// - 1 Tokio worker thread (no multi-core thread pool overhead)
+    /// Configured for mobile RAM, battery, and 4G/5G network resilience:
+    /// - 2 Tokio worker threads so CPU-bound deobfuscation never stalls local RangeProxy streaming
+    /// - Up to 16 blocking threads (idle-exiting after 10s) so slow mobile DNS lookups on external
+    ///   lyrics providers can never starve YouTube stream extraction or RangeProxy
     /// - SQLite WAL with 2 MB page cache + `PRAGMA shrink_memory`
-    /// - Local loopback RangeProxy so ExoPlayer streams YouTube audio reliably without 403s
+    /// - Hot-swappable HTTP/1.1 mobile sockets reset automatically on Android network changes
     pub fn open(data_dir: impl AsRef<Path>, lang: &str) -> Result<Self, String> {
         let root = data_dir.as_ref().to_path_buf();
         let db_dir = root.join("data");
@@ -65,8 +95,9 @@ impl MusikAndroidEngine {
         let _ = std::fs::create_dir_all(&rp_dir);
 
         let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .max_blocking_threads(2)
+            .worker_threads(2)
+            .max_blocking_threads(16)
+            .thread_keep_alive(Duration::from_secs(10))
             .thread_name("musik-core")
             .enable_all()
             .build()
@@ -75,19 +106,12 @@ impl MusikAndroidEngine {
         let store =
             Store::open(db_dir.join("musik.db")).map_err(|e| format!("SQLite init failed: {e}"))?;
 
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(20))
-            .pool_max_idle_per_host(4)
-            .pool_idle_timeout(Duration::from_secs(30))
-            .user_agent("Musik/0.1.0 (Android)")
-            .build()
-            .map_err(|e| format!("HTTP client init failed: {e}"))?;
+        let http = build_android_http_client()?;
 
         let settings = rt.block_on(store.load_settings()).unwrap_or_default();
         let yt = YtClient::new_with_language(
             http.clone(),
-            rp_dir,
+            rp_dir.clone(),
             settings.visitor_data.clone(),
             PathBuf::new(),
             None,
@@ -116,10 +140,52 @@ impl MusikAndroidEngine {
         Ok(Self {
             rt,
             store,
-            yt,
+            net: RwLock::new(NetworkClients { yt, lyrics }),
             proxy,
-            lyrics,
+            rp_dir,
+            lang: lang.to_owned(),
         })
+    }
+
+    fn yt(&self) -> YtClient {
+        self.net
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .yt
+            .clone()
+    }
+
+    fn lyrics_client(&self) -> LyricsClient {
+        self.net
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .lyrics
+            .clone()
+    }
+
+    /// Rebuilds fresh HTTP/RustyPipe/Lyrics/RangeProxy clients to drop zombie sockets after
+    /// Android Wi-Fi↔cellular handovers, carrier NAT drops, or transient transport errors.
+    pub fn reset_network(&self) -> Result<(), String> {
+        let visitor_data = self.yt().current_visitor_data();
+        let http = build_android_http_client()?;
+        let new_yt = YtClient::new_with_language(
+            http.clone(),
+            self.rp_dir.clone(),
+            visitor_data,
+            PathBuf::new(),
+            None,
+            &self.lang,
+        )
+        .map_err(|e| format!("YouTube client rebuild failed: {e}"))?;
+        let new_lyrics = LyricsClient::new(http.clone());
+        {
+            let mut guard = self.net.write().unwrap_or_else(|e| e.into_inner());
+            guard.yt = new_yt;
+            guard.lyrics = new_lyrics;
+        }
+        self.proxy.replace_http(http);
+        info!("Reset Rust HTTP/RustyPipe/RangeProxy sockets");
+        Ok(())
     }
 
     /// Synchronous JSON-RPC dispatcher meant to be invoked from Kotlin on `Dispatchers.IO`.
@@ -138,12 +204,30 @@ impl MusikAndroidEngine {
 
     async fn dispatch_async(&self, method: &str, args: Value) -> String {
         match method {
-            "home" => match self.yt.home_feed().await {
+            "reset_network" => match self.reset_network() {
+                Ok(()) => ok_json(true),
+                Err(e) => err_json(e),
+            },
+            "home" => match self.yt().home_feed().await {
                 Ok(shelves) => ok_json(shelves),
+                Err(e) if is_transport_error(&e.to_string()) => {
+                    let _ = self.reset_network();
+                    match self.yt().home_feed().await {
+                        Ok(shelves) => ok_json(shelves),
+                        Err(e2) => err_json(e2.to_string()),
+                    }
+                }
                 Err(e) => err_json(e.to_string()),
             },
-            "explore" => match self.yt.explore_feed().await {
+            "explore" => match self.yt().explore_feed().await {
                 Ok(shelves) => ok_json(shelves),
+                Err(e) if is_transport_error(&e.to_string()) => {
+                    let _ = self.reset_network();
+                    match self.yt().explore_feed().await {
+                        Ok(shelves) => ok_json(shelves),
+                        Err(e2) => err_json(e2.to_string()),
+                    }
+                }
                 Err(e) => err_json(e.to_string()),
             },
             "search" => {
@@ -169,8 +253,15 @@ impl MusikAndroidEngine {
                 if a.record_history {
                     let _ = self.store.add_search_history(trimmed.clone()).await;
                 }
-                match self.yt.search(&trimmed, filter).await {
+                match self.yt().search(&trimmed, filter).await {
                     Ok(res) => ok_json(res),
+                    Err(e) if is_transport_error(&e.to_string()) => {
+                        let _ = self.reset_network();
+                        match self.yt().search(&trimmed, filter).await {
+                            Ok(res) => ok_json(res),
+                            Err(e2) => err_json(e2.to_string()),
+                        }
+                    }
                     Err(e) => err_json(e.to_string()),
                 }
             }
@@ -184,7 +275,7 @@ impl MusikAndroidEngine {
                 if query.is_empty() {
                     return ok_json(glassmusic_core::SearchSuggestions::default());
                 }
-                match self.yt.search_suggestions(&query).await {
+                match self.yt().search_suggestions(&query).await {
                     Ok(res) => ok_json(res),
                     Err(e) => err_json(e.to_string()),
                 }
@@ -207,8 +298,15 @@ impl MusikAndroidEngine {
                     .is_collection_saved(id.to_owned())
                     .await
                     .unwrap_or(false);
-                match self.yt.album(id).await {
+                match self.yt().album(id).await {
                     Ok(album) => ok_json(json!({ "album": album, "saved": saved })),
+                    Err(e) if is_transport_error(&e.to_string()) => {
+                        let _ = self.reset_network();
+                        match self.yt().album(id).await {
+                            Ok(album) => ok_json(json!({ "album": album, "saved": saved })),
+                            Err(e2) => err_json(e2.to_string()),
+                        }
+                    }
                     Err(e) => err_json(e.to_string()),
                 }
             }
@@ -222,8 +320,17 @@ impl MusikAndroidEngine {
                     .is_collection_saved(id.to_owned())
                     .await
                     .unwrap_or(false);
-                match self.yt.playlist(id).await {
+                match self.yt().playlist(id).await {
                     Ok(playlist) => ok_json(json!({ "playlist": playlist, "saved": saved })),
+                    Err(e) if is_transport_error(&e.to_string()) => {
+                        let _ = self.reset_network();
+                        match self.yt().playlist(id).await {
+                            Ok(playlist) => {
+                                ok_json(json!({ "playlist": playlist, "saved": saved }))
+                            }
+                            Err(e2) => err_json(e2.to_string()),
+                        }
+                    }
                     Err(e) => err_json(e.to_string()),
                 }
             }
@@ -232,8 +339,15 @@ impl MusikAndroidEngine {
                 if id.is_empty() {
                     return err_json("Missing artist id");
                 }
-                match self.yt.artist(id).await {
+                match self.yt().artist(id).await {
                     Ok(artist) => ok_json(artist),
+                    Err(e) if is_transport_error(&e.to_string()) => {
+                        let _ = self.reset_network();
+                        match self.yt().artist(id).await {
+                            Ok(artist) => ok_json(artist),
+                            Err(e2) => err_json(e2.to_string()),
+                        }
+                    }
                     Err(e) => err_json(e.to_string()),
                 }
             }
@@ -246,7 +360,7 @@ impl MusikAndroidEngine {
                 if id.is_empty() {
                     return err_json("Missing track_id");
                 }
-                match self.yt.radio_tracks(&TrackId::new(id), audio_only).await {
+                match self.yt().radio_tracks(&TrackId::new(id), audio_only).await {
                     Ok((tracks, continuation)) => {
                         ok_json(json!({ "tracks": tracks, "continuation": continuation }))
                     }
@@ -263,6 +377,10 @@ impl MusikAndroidEngine {
                     .get("bypass_cache")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                let prefer_mp4 = args
+                    .get("prefer_mp4")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 if id.is_empty() {
                     return err_json("Missing track_id");
                 }
@@ -276,14 +394,45 @@ impl MusikAndroidEngine {
                     AudioQuality::High
                 };
 
-                let stream = if !bypass_cache
+                let cached_ok = if !bypass_cache
                     && let Ok(Some(cached)) = self.store.get_cached_stream(track_id.clone()).await
                 {
+                    if !prefer_mp4 || cached.mime.contains("mp4") || cached.mime.contains("m4a") {
+                        Some(cached)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                let stream = if let Some(cached) = cached_ok {
                     cached
                 } else {
-                    match self.yt.resolve_stream(&track_id, quality, false).await {
+                    let first = self
+                        .yt()
+                        .resolve_stream_with_options(&track_id, quality, false, prefer_mp4)
+                        .await;
+                    let resolved = match first {
+                        Ok(outcome) => Ok(outcome),
+                        Err(e) if is_transport_error(&e.to_string()) => {
+                            warn!(
+                                track = %track_id,
+                                error = %e,
+                                "Transport error during resolve_stream; resetting Rust network pool and retrying once"
+                            );
+                            let _ = self.reset_network();
+                            self.yt()
+                                .resolve_stream_with_options(&track_id, quality, false, prefer_mp4)
+                                .await
+                        }
+                        Err(e) => Err(e),
+                    };
+                    match resolved {
                         Ok(outcome) => {
-                            let _ = self.store.put_cached_stream(outcome.stream.clone()).await;
+                            if !prefer_mp4 {
+                                let _ = self.store.put_cached_stream(outcome.stream.clone()).await;
+                            }
                             outcome.stream
                         }
                         Err(e) => return err_json(e.to_string()),
@@ -313,7 +462,11 @@ impl MusikAndroidEngine {
                 ) else {
                     return err_json("Missing track object");
                 };
-                ok_json(self.resolve_lyrics(&mut track).await)
+                let bypass_cache = args
+                    .get("bypass_cache")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                ok_json(self.resolve_lyrics(&mut track, bypass_cache).await)
             }
             "liked_list" => match self.store.list_liked().await {
                 Ok(mut tracks) => {
@@ -372,7 +525,11 @@ impl MusikAndroidEngine {
                 if id.is_empty() {
                     return err_json("Missing track_id");
                 }
-                match self.yt.track_details_and_lyrics_id(&TrackId::new(id)).await {
+                match self
+                    .yt()
+                    .track_details_and_lyrics_id(&TrackId::new(id))
+                    .await
+                {
                     Ok((track, _)) => {
                         if track.has_valid_artist() || track.duration_s > 0 {
                             let _ = self.store.upsert_track(track.clone()).await;
@@ -501,110 +658,164 @@ impl MusikAndroidEngine {
         }
     }
 
-    async fn resolve_lyrics(&self, track: &mut Track) -> LyricsModel {
-        if let Ok(Some(cached)) = self.store.get_cached_lyrics(track.id.clone()).await {
+    async fn resolve_lyrics(&self, track: &mut Track, bypass_cache: bool) -> LyricsModel {
+        if !bypass_cache
+            && let Ok(Some(cached)) = self.store.get_cached_lyrics(track.id.clone()).await
+        {
             return cached;
         }
 
+        let yt = self.yt();
+        let lyrics = self.lyrics_client();
+        let mut had_network_error = false;
         let mut yt_lyrics_id: Option<String> = None;
-        if (!track.has_valid_artist() || track.duration_s == 0)
-            && let Ok((details, lid)) = self.yt.track_details_and_lyrics_id(&track.id).await
-        {
-            yt_lyrics_id = lid;
-            if !track.has_valid_artist() && details.has_valid_artist() {
-                track.artists = details.artists;
-            }
-            if track.duration_s == 0 && details.duration_s > 0 {
-                track.duration_s = details.duration_s;
+
+        if !track.has_valid_artist() || track.duration_s == 0 {
+            match yt.track_details_and_lyrics_id(&track.id).await {
+                Ok((details, lid)) => {
+                    yt_lyrics_id = lid;
+                    if !track.has_valid_artist() && details.has_valid_artist() {
+                        track.artists = details.artists;
+                    }
+                    if track.duration_s == 0 && details.duration_s > 0 {
+                        track.duration_s = details.duration_s;
+                    }
+                }
+                Err(_) => {
+                    had_network_error = true;
+                }
             }
         }
 
         let mut plain_fallback: Option<LyricsModel> = None;
         let (yt_timed, simp) = tokio::join!(
-            self.yt
-                .youtube_timed_lyrics(&track.id, yt_lyrics_id.as_deref()),
-            self.lyrics.fetch_simpmusic(track),
+            yt.youtube_timed_lyrics(&track.id, yt_lyrics_id.as_deref()),
+            lyrics.fetch_simpmusic(track),
         );
 
-        if let Ok(Some(m)) = yt_timed {
-            if m.kind == LyricsKind::Synced {
-                let _ = self.store.put_cached_lyrics(m.clone()).await;
-                return m;
+        match yt_timed {
+            Ok(Some(m)) => {
+                if m.kind == LyricsKind::Synced {
+                    let _ = self.store.put_cached_lyrics(m.clone()).await;
+                    return m;
+                }
+                if m.kind == LyricsKind::Plain {
+                    plain_fallback = Some(m);
+                }
             }
-            if m.kind == LyricsKind::Plain {
-                plain_fallback = Some(m);
+            Ok(None) => {}
+            Err(_) => {
+                had_network_error = true;
             }
         }
-        if let Ok(Some(m)) = simp {
-            if m.kind == LyricsKind::Synced {
-                let _ = self.store.put_cached_lyrics(m.clone()).await;
-                return m;
+        match simp {
+            Ok(Some(m)) => {
+                if m.kind == LyricsKind::Synced {
+                    let _ = self.store.put_cached_lyrics(m.clone()).await;
+                    return m;
+                }
+                if m.kind == LyricsKind::Plain && plain_fallback.is_none() {
+                    plain_fallback = Some(m);
+                }
             }
-            if m.kind == LyricsKind::Plain && plain_fallback.is_none() {
-                plain_fallback = Some(m);
+            Ok(None) => {}
+            Err(_) => {
+                had_network_error = true;
             }
         }
 
         let (better, lrc) = tokio::join!(
-            self.lyrics.fetch_better_lyrics(track),
-            self.lyrics.fetch_lrclib(track),
+            lyrics.fetch_better_lyrics(track),
+            lyrics.fetch_lrclib(track),
         );
-        if let Ok(Some(m)) = better
-            && m.kind == LyricsKind::Synced
-        {
-            let _ = self.store.put_cached_lyrics(m.clone()).await;
-            return m;
-        }
-        if let Ok(Some(m)) = lrc {
-            if m.kind == LyricsKind::Synced {
+        match better {
+            Ok(Some(m)) if m.kind == LyricsKind::Synced => {
                 let _ = self.store.put_cached_lyrics(m.clone()).await;
                 return m;
             }
-            if m.kind == LyricsKind::Plain && plain_fallback.is_none() {
-                plain_fallback = Some(m);
+            Ok(_) => {}
+            Err(_) => {
+                had_network_error = true;
+            }
+        }
+        match lrc {
+            Ok(Some(m)) => {
+                if m.kind == LyricsKind::Synced {
+                    let _ = self.store.put_cached_lyrics(m.clone()).await;
+                    return m;
+                }
+                if m.kind == LyricsKind::Plain && plain_fallback.is_none() {
+                    plain_fallback = Some(m);
+                }
+            }
+            Ok(None) => {}
+            Err(_) => {
+                had_network_error = true;
             }
         }
 
-        if let Ok(Some(xml)) = self.yt.youtube_manual_captions_xml(&track.id).await {
-            let lines = parse_youtube_captions_xml(&xml);
-            if lines.len() >= 4 {
-                let model = LyricsModel {
-                    track_id: Some(track.id.clone()),
-                    kind: LyricsKind::Synced,
-                    lines,
-                    plain: String::new(),
-                    provider: String::from("YouTube Captions"),
-                };
-                let _ = self.store.put_cached_lyrics(model.clone()).await;
-                return model;
+        match yt.youtube_manual_captions_xml(&track.id).await {
+            Ok(Some(xml)) => {
+                let lines = parse_youtube_captions_xml(&xml);
+                if lines.len() >= 4 {
+                    let model = LyricsModel {
+                        track_id: Some(track.id.clone()),
+                        kind: LyricsKind::Synced,
+                        lines,
+                        plain: String::new(),
+                        provider: String::from("YouTube Captions"),
+                    };
+                    let _ = self.store.put_cached_lyrics(model.clone()).await;
+                    return model;
+                }
+            }
+            Ok(None) => {}
+            Err(_) => {
+                had_network_error = true;
             }
         }
 
         let final_model = if let Some(p) = plain_fallback {
             p
-        } else if let Ok(Some(plain)) = self.yt.youtube_plain_lyrics(&track.id).await {
-            LyricsModel {
-                track_id: Some(track.id.clone()),
-                kind: LyricsKind::Plain,
-                lines: Vec::new(),
-                plain,
-                provider: String::from("YouTube Music"),
-            }
         } else {
-            LyricsModel {
-                track_id: Some(track.id.clone()),
-                kind: LyricsKind::None,
-                lines: Vec::new(),
-                plain: String::new(),
-                provider: String::new(),
+            match yt.youtube_plain_lyrics(&track.id).await {
+                Ok(Some(plain)) => LyricsModel {
+                    track_id: Some(track.id.clone()),
+                    kind: LyricsKind::Plain,
+                    lines: Vec::new(),
+                    plain,
+                    provider: String::from("YouTube Music"),
+                },
+                Ok(None) => LyricsModel {
+                    track_id: Some(track.id.clone()),
+                    kind: LyricsKind::None,
+                    lines: Vec::new(),
+                    plain: String::new(),
+                    provider: String::new(),
+                },
+                Err(_) => {
+                    had_network_error = true;
+                    LyricsModel {
+                        track_id: Some(track.id.clone()),
+                        kind: LyricsKind::None,
+                        lines: Vec::new(),
+                        plain: String::new(),
+                        provider: String::new(),
+                    }
+                }
             }
         };
-        let _ = self.store.put_cached_lyrics(final_model.clone()).await;
+
+        // Never poison SQLite lyrics_cache with `LyricsKind::None` when any provider failed due
+        // to transient mobile network errors/timeouts!
+        if final_model.kind != LyricsKind::None || !had_network_error {
+            let _ = self.store.put_cached_lyrics(final_model.clone()).await;
+        }
         final_model
     }
 
     async fn heal_and_persist_tracks(&self, tracks: &mut [Track], max_heal: usize) {
-        let updated = self.yt.enrich_missing_tracks(tracks, max_heal).await;
+        let updated = self.yt().enrich_missing_tracks(tracks, max_heal).await;
         for idx in updated {
             let _ = self.store.upsert_track(tracks[idx].clone()).await;
         }
@@ -614,7 +825,7 @@ impl MusikAndroidEngine {
         if track.has_valid_artist() && track.duration_s > 0 {
             return false;
         }
-        let Ok((detailed, _)) = self.yt.track_details_and_lyrics_id(&track.id).await else {
+        let Ok((detailed, _)) = self.yt().track_details_and_lyrics_id(&track.id).await else {
             return false;
         };
         glassmusic_yt::merge_track_details(track, detailed)

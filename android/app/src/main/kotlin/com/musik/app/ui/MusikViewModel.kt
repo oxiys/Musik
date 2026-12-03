@@ -445,6 +445,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeat() = playback.cycleRepeat()
     fun adjustLyricsOffset(deltaMs: Int) = playback.adjustLyricsOffset(deltaMs)
+    fun retryLyrics() = playback.retryLyrics()
     fun clearPlaybackError() = playback.clearError()
 
     fun openNowPlaying(open: Boolean) {
@@ -624,7 +625,10 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
             if (app.trackDownloader.downloads.value.containsKey(track.id)) {
                 app.trackDownloader.removeDownload(track.id)
             } else {
-                app.trackDownloader.downloadTrack(track)
+                app.trackDownloader.downloadTrack(track).onFailure { err ->
+                    val reason = (err.message ?: "error").take(72)
+                    showToast(app.getString(R.string.download_failed, reason))
+                }
             }
         }
     }

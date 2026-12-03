@@ -8,7 +8,8 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
-import com.musik.app.playback.PlaybackManager
+import com.musik.app.core.MusikNative
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 
 /**
  * Persistent mobile settings store backed by `SharedPreferences` (mirrors Desktop settings).
@@ -137,60 +139,94 @@ class TrackDownloader(
         }
         _downloadingIds.update { it + track.id }
         try {
+            MusikNative.ensureInitialized(appContext).getOrThrow()
             val dataSaver = settingsStore.state.value.dataSaver
-            val stream = repo.resolveStream(track.id, dataSaver = dataSaver, bypassCache = false)
-                .getOrElse { return@withContext Result.failure(it) }
-
-            val cleanMime = stream.mime
-                .substringBefore(';')
-                .substringBefore(" (")
-                .trim()
-                .ifBlank { "audio/webm" }
-            val ext = if (cleanMime.contains("mp4") || cleanMime.contains("m4a")) "m4a" else "webm"
-            val rawBase = if (track.artists.isEmpty()) {
-                track.title.trim()
-            } else {
-                "${track.artistDisplay} - ${track.title}".trim().trim('-')
-            }
-            val safeBase = rawBase
-                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                .take(96)
-                .ifBlank { track.id }
-            val fileName = "$safeBase.$ext"
-
-            val req = Request.Builder().url(stream.playUrl).build()
-            val saved = httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    error("HTTP ${resp.code}")
+            var lastErr: Throwable? = null
+            for (attempt in 0..1) {
+                val bypassCache = attempt > 0
+                if (bypassCache) {
+                    MusikNative.resetNetworkIfReady()
                 }
-                val body = resp.body ?: error("Empty stream body")
-                val treeRaw = settingsStore.state.value.downloadTreeUri
-                if (!treeRaw.isNullOrBlank()) {
-                    writeToSafTree(Uri.parse(treeRaw), fileName, cleanMime, body.byteStream())
-                } else {
-                    writeToDefaultMusicDir(fileName, cleanMime, body.byteStream())
+                val res = runCatching {
+                    downloadOnce(track, dataSaver = dataSaver, bypassCache = bypassCache)
                 }
+                val entry = res.getOrNull()
+                if (entry != null) {
+                    _downloads.update { prev ->
+                        val next = prev + (track.id to entry)
+                        persistIndex(next)
+                        next
+                    }
+                    return@withContext Result.success(entry)
+                }
+                val err = res.exceptionOrNull()
+                if (err is CancellationException) throw err
+                lastErr = err
+                Log.w(TAG, "Download attempt ${attempt + 1} failed for ${track.id}: ${err?.message}")
             }
-
-            val entry = DownloadedTrack(
-                track = track,
-                uri = saved.first,
-                fileName = fileName,
-                sizeBytes = saved.second,
-                downloadedAtMs = System.currentTimeMillis(),
-            )
-            _downloads.update { prev ->
-                val next = prev + (track.id to entry)
-                persistIndex(next)
-                next
-            }
-            Result.success(entry)
+            Result.failure(lastErr ?: IOException("Download failed"))
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (err: Throwable) {
             Log.w(TAG, "Download failed for ${track.id}: ${err.message}")
             Result.failure(err)
         } finally {
             _downloadingIds.update { it - track.id }
         }
+    }
+
+    private suspend fun downloadOnce(
+        track: Track,
+        dataSaver: Boolean,
+        bypassCache: Boolean,
+    ): DownloadedTrack {
+        val stream = repo.resolveStream(
+            trackId = track.id,
+            dataSaver = dataSaver,
+            bypassCache = bypassCache,
+            preferMp4 = true,
+        ).getOrThrow()
+
+        val cleanMime = stream.mime
+            .substringBefore(';')
+            .substringBefore(" (")
+            .trim()
+            .ifBlank { "audio/webm" }
+        val isMp4 = cleanMime.contains("mp4") || cleanMime.contains("m4a")
+        val ext = if (isMp4) "m4a" else "webm"
+        val rawBase = if (track.artists.isEmpty()) {
+            track.title.trim()
+        } else {
+            "${track.artistDisplay} - ${track.title}".trim().trim('-')
+        }
+        val safeBase = rawBase
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .take(96)
+            .ifBlank { track.id }
+        val fileName = "$safeBase.$ext"
+
+        val req = Request.Builder().url(stream.playUrl).build()
+        val saved = httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IOException("HTTP ${resp.code}")
+            }
+            val body = resp.body ?: throw IOException("Empty stream body")
+            val expectedLen = body.contentLength()
+            val treeRaw = settingsStore.state.value.downloadTreeUri
+            if (!treeRaw.isNullOrBlank()) {
+                writeToSafTree(Uri.parse(treeRaw), fileName, cleanMime, body.byteStream(), expectedLen)
+            } else {
+                writeToDefaultMusicDir(fileName, cleanMime, body.byteStream(), expectedLen)
+            }
+        }
+
+        return DownloadedTrack(
+            track = track,
+            uri = saved.first,
+            fileName = fileName,
+            sizeBytes = saved.second,
+            downloadedAtMs = System.currentTimeMillis(),
+        )
     }
 
     suspend fun removeDownload(trackId: String): Boolean = withContext(Dispatchers.IO) {
@@ -218,27 +254,43 @@ class TrackDownloader(
         true
     }
 
+    private fun copyAndVerify(
+        input: java.io.InputStream,
+        out: java.io.OutputStream,
+        expectedLen: Long,
+    ): Long {
+        var total = 0L
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            out.write(buf, 0, read)
+            total += read
+        }
+        if (total <= 0L) {
+            throw IOException("Empty download (0 bytes)")
+        }
+        if (expectedLen > 0L && total < expectedLen) {
+            throw IOException("Incomplete download ($total / $expectedLen bytes)")
+        }
+        return total
+    }
+
     private fun writeToSafTree(
         treeUri: Uri,
         fileName: String,
         mime: String,
         input: java.io.InputStream,
+        expectedLen: Long,
     ): Pair<String, Long> {
         val resolver = appContext.contentResolver
         val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
         val docUri = DocumentsContract.createDocument(resolver, parentDocUri, mime, fileName)
             ?: error("Cannot create file in selected folder")
-        var total = 0L
-        try {
+        val total = try {
             resolver.openOutputStream(docUri)?.use { out ->
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    out.write(buf, 0, read)
-                    total += read
-                }
+                copyAndVerify(input, out, expectedLen)
             } ?: error("Cannot open output stream")
         } catch (err: Throwable) {
             runCatching { DocumentsContract.deleteDocument(resolver, docUri) }
@@ -251,55 +303,78 @@ class TrackDownloader(
         fileName: String,
         mime: String,
         input: java.io.InputStream,
+        expectedLen: Long,
     ): Pair<String, Long> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = appContext.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                put(MediaStore.Audio.Media.MIME_TYPE, mime)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Musik")
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-            val itemUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("Cannot insert MediaStore download")
-            var total = 0L
-            try {
-                resolver.openOutputStream(itemUri)?.use { out ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        out.write(buf, 0, read)
-                        total += read
+            // Android 10-16 MediaStore.Audio.Media rejects `.webm` (`audio/webm`) with
+            // IllegalArgumentException because MimeMap classifies `.webm` as video/webm.
+            // Use MediaStore.Audio.Media (`Music/Musik`) for M4A/MP3/OGG/AAC/FLAC, and
+            // seamlessly fall back to MediaStore.Downloads (`Download/Musik`) for WebM or if
+            // the OEM MediaStore rejects the audio collection insert.
+            val useAudioTable = !fileName.endsWith(".webm", ignoreCase = true) &&
+                !mime.contains("webm", ignoreCase = true)
+
+            val inserted = if (useAudioTable) {
+                runCatching {
+                    val audioValues = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Musik")
+                        put(MediaStore.Audio.Media.IS_PENDING, 1)
                     }
-                } ?: error("Cannot open MediaStore output stream")
-                values.clear()
-                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                resolver.update(itemUri, values, null, null)
-            } catch (err: Throwable) {
-                runCatching { resolver.delete(itemUri, null, null) }
-                throw err
+                    resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, audioValues)
+                }.getOrNull()
+            } else {
+                null
             }
-            return itemUri.toString() to total
-        } else {
-            val dir = File(
-                appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: appContext.filesDir,
-                "Musik",
-            )
-            dir.mkdirs()
-            val outFile = File(dir, fileName)
-            var total = 0L
-            outFile.outputStream().use { out ->
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    out.write(buf, 0, read)
-                    total += read
+
+            val itemUri = inserted ?: runCatching {
+                val dlValues = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Musik")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
                 }
+                resolver.insert(
+                    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    dlValues,
+                )
+            }.getOrNull()
+
+            if (itemUri != null) {
+                val total = try {
+                    val bytes = resolver.openOutputStream(itemUri)?.use { out ->
+                        copyAndVerify(input, out, expectedLen)
+                    } ?: error("Cannot open MediaStore output stream")
+                    val ready = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    resolver.update(itemUri, ready, null, null)
+                    bytes
+                } catch (err: Throwable) {
+                    runCatching { resolver.delete(itemUri, null, null) }
+                    throw err
+                }
+                return itemUri.toString() to total
             }
-            return Uri.fromFile(outFile).toString() to total
         }
+
+        val dir = File(
+            appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: appContext.filesDir,
+            "Musik",
+        )
+        dir.mkdirs()
+        val outFile = File(dir, fileName)
+        val total = try {
+            outFile.outputStream().use { out ->
+                copyAndVerify(input, out, expectedLen)
+            }
+        } catch (err: Throwable) {
+            runCatching { outFile.delete() }
+            throw err
+        }
+        return Uri.fromFile(outFile).toString() to total
     }
 
     companion object {

@@ -47,6 +47,7 @@ data class LocalPlaybackState(
     val repeat: RepeatMode = RepeatMode.OFF,
     val codecBadge: String = "",
     val lyrics: LyricsModel = LyricsModel(),
+    val lyricsLoading: Boolean = false,
     val activeLyricIndex: Int = -1,
     val lyricsOffsetMs: Int = 0,
     val error: String? = null,
@@ -486,9 +487,12 @@ class PlaybackManager(
         bypassCache: Boolean = false,
     ) {
         attach()
+        val isTrackSwap = _state.value.currentTrack?.id != track.id
         playJob?.cancel()
-        radioJob?.cancel()
-        lyricsJob?.cancel()
+        if (isTrackSwap) {
+            radioJob?.cancel()
+            lyricsJob?.cancel()
+        }
         cancelBackgroundTimers()
         prefetchedTrackId = null
         loggedHistoryTrackId = null
@@ -496,12 +500,12 @@ class PlaybackManager(
         listenedAccumMs = 0L
         lastObservedPosMs = startPosMs
 
-        val isTrackSwap = _state.value.currentTrack?.id != track.id
         // Only trigger in-app Compose Dynamic Island when UI is visible; background swaps are
         // rendered directly by `MusikPlaybackService` via `DynamicIslandOverlay` (zero duplicates!).
         val shouldBumpInAppIsland = isTrackSwap && uiVisible
 
         _state.update {
+            val keepLyrics = !isTrackSwap && (it.lyrics.isSynced || it.lyrics.isPlain)
             it.copy(
                 currentTrack = track,
                 trackSwapSeq = if (shouldBumpInAppIsland) it.trackSwapSeq + 1L else it.trackSwapSeq,
@@ -509,8 +513,9 @@ class PlaybackManager(
                 posMs = startPosMs,
                 durMs = track.durationS.toLong() * 1000L,
                 codecBadge = "",
-                lyrics = LyricsModel(),
-                activeLyricIndex = -1,
+                lyrics = if (keepLyrics) it.lyrics else LyricsModel(),
+                lyricsLoading = if (keepLyrics) false else uiVisible,
+                activeLyricIndex = if (keepLyrics) it.activeLyricIndex else -1,
                 error = null,
             )
         }
@@ -533,6 +538,9 @@ class PlaybackManager(
             }
 
             MusikNative.ensureInitialized(context)
+            if (bypassCache) {
+                MusikNative.call("reset_network", "{}")
+            }
             val streamRes = repo.resolveStream(
                 trackId = track.id,
                 dataSaver = dataSaver,
@@ -571,15 +579,16 @@ class PlaybackManager(
                     it.copy(
                         isLoading = false,
                         isPlaying = false,
-                        error = err.message ?: context.getString(R.string.stream_load_error),
+                        error = formatConciseStreamError(err.message),
                     )
                 }
             }
         }
 
         // Concurrently resolve 5-provider synced lyrics (skip if completely backgrounded to save radio)
-        if (uiVisible) {
-            fetchLyricsAsync(track)
+        val hasLyricsAlready = !isTrackSwap && (_state.value.lyrics.isSynced || _state.value.lyrics.isPlain)
+        if (uiVisible && !hasLyricsAlready) {
+            fetchLyricsAsync(track, bypassCache = false)
         }
         // If track came from a stripped card without valid artist or duration, enrich asynchronously
         if (!track.hasValidArtist() || track.durationS == 0) {
@@ -635,19 +644,52 @@ class PlaybackManager(
         thumb = cur.thumb.ifBlank { detailed.thumb },
     )
 
-    private fun fetchLyricsAsync(track: Track) {
+    fun retryLyrics() {
+        val cur = _state.value.currentTrack ?: return
+        fetchLyricsAsync(cur, bypassCache = true)
+    }
+
+    private fun fetchLyricsAsync(track: Track, bypassCache: Boolean = false) {
         lyricsJob?.cancel()
+        _state.update { st ->
+            if (st.currentTrack?.id != track.id) st else st.copy(lyricsLoading = true)
+        }
         lyricsJob = scope.launch(Dispatchers.IO) {
-            repo.lyrics(track).onSuccess { model ->
+            if (bypassCache) {
+                MusikNative.resetNetworkIfReady()
+            }
+            val res = repo.lyrics(track, bypassCache = bypassCache)
+            res.onSuccess { model ->
                 _state.update { st ->
                     if (st.currentTrack?.id != track.id) return@update st
                     val active = if (model.isSynced) {
                         findActiveLyricLine(model.lines, st.posMs, st.lyricsOffsetMs)
                     } else -1
-                    st.copy(lyrics = model, activeLyricIndex = active)
+                    st.copy(lyrics = model, lyricsLoading = false, activeLyricIndex = active)
+                }
+            }.onFailure {
+                _state.update { st ->
+                    if (st.currentTrack?.id != track.id) st else st.copy(lyricsLoading = false)
                 }
             }
         }
+    }
+
+    private fun formatConciseStreamError(raw: String?): String {
+        val base = context.getString(R.string.stream_load_error)
+        val cleaned = raw?.trim().orEmpty()
+        if (cleaned.isBlank()) return base
+        val firstReason = cleaned
+            .substringAfter("Stream extraction failed:", cleaned)
+            .substringAfter("Tutti i livelli di estrazione sono falliti:", cleaned)
+            .substringBefore(';')
+            .substringAfter('=', cleaned)
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("\\(\\s*\\)"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(80)
+        return if (firstReason.isBlank()) base else "$base ($firstReason)"
     }
 
     private fun startPositionPolling() {

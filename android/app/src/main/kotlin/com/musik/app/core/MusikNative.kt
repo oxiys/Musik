@@ -60,6 +60,12 @@ object MusikNative {
         }
     }
 
+    fun resetNetworkIfReady() {
+        if (initialized.get()) {
+            runCatching { nativeCall("reset_network", "{}") }
+        }
+    }
+
     @JvmStatic
     private external fun nativeInit(context: Context, dataDir: String, lang: String): String
 

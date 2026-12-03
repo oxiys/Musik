@@ -5,7 +5,7 @@ pub mod ytdlp;
 pub use range_proxy::RangeProxy;
 
 use chrono::Utc;
-use format::{ordered_audio_streams, parse_url_expiry_utc};
+use format::{ordered_audio_streams_with_preference, parse_url_expiry_utc};
 use futures_util::stream::{self, StreamExt};
 use glassmusic_core::{
     AlbumCard, AlbumDetail, AlbumRef, ArtistCard, ArtistDetail, ArtistRef, AudioQuality,
@@ -39,16 +39,68 @@ pub struct Credentials {
 
 #[derive(Debug, Error)]
 pub enum YtError {
-    #[error("Errore RustyPipe: {0}")]
+    #[error("RustyPipe error: {0}")]
     RustyPipe(#[from] rustypipe::error::Error),
-    #[error("Nessuno stream audio riproducibile trovato")]
+    #[error("No playable audio stream found")]
     NoPlayableStream,
-    #[error("Tutti i livelli di estrazione sono falliti: {0}")]
+    #[error("Stream extraction failed: {0}")]
     AllTiersFailed(String),
-    #[error("Richiesta HTTP fallita: {0}")]
+    #[error("HTTP request failed: {0}")]
     Http(#[from] reqwest::Error),
-    #[error("Livello L3 (yt-dlp) richiesto ma non ancora confermato/installato")]
+    #[error("Level 3 (yt-dlp) required but not installed")]
     YtDlpRequired,
+}
+
+/// Configures a mobile-resilient `reqwest::ClientBuilder` for both Android cellular networks
+/// (4G/5G NAT timeouts, cell handovers) and desktop:
+/// - Short connect/read timeouts so dead sockets fail fast instead of hanging.
+/// - Conservative idle pool (10s, max 2/host) + TCP keepalive (15s).
+/// - On Android: `http1_only()` eliminates hyper HTTP/2 zombie multiplexed socket stalls on
+///   4G/5G NATs and Wi-Fi↔cellular switches, plus kernel `TCP_USER_TIMEOUT` (15s).
+pub fn build_mobile_http_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(8))
+        .read_timeout(Duration::from_secs(12))
+        .tcp_keepalive(Duration::from_secs(15))
+        .pool_idle_timeout(Duration::from_secs(10))
+        .pool_max_idle_per_host(2);
+
+    #[cfg(target_os = "android")]
+    let builder = builder
+        .http1_only()
+        .tcp_user_timeout(Duration::from_secs(15));
+
+    builder
+}
+
+fn format_err_chain(err: &dyn std::error::Error) -> String {
+    let mut out = err.to_string();
+    let mut src = err.source();
+    let mut depth = 0u8;
+    while let Some(cause) = src {
+        if depth >= 3 {
+            break;
+        }
+        let c_str = cause.to_string();
+        if !c_str.is_empty() && !out.contains(&c_str) {
+            out.push_str(": ");
+            out.push_str(&c_str);
+        }
+        src = cause.source();
+        depth += 1;
+    }
+    out
+}
+
+fn is_retryable_transport_err(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("error sending request")
+        || lower.contains("connection reset")
+        || lower.contains("connection closed")
+        || lower.contains("broken pipe")
+        || lower.contains("unexpected eof")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
 }
 
 #[derive(Debug, Clone)]
@@ -170,7 +222,7 @@ impl YtClient {
             builder = builder.visitor_data(vd.clone());
         }
 
-        let rp = builder.build()?;
+        let rp = builder.build_with_client(build_mobile_http_builder())?;
         Ok(Self {
             rp,
             http,
@@ -179,6 +231,14 @@ impl YtClient {
             l1_backoff: Arc::new(Mutex::new(L1BackoffState::default())),
             lang: lang.trim().to_ascii_lowercase(),
         })
+    }
+
+    pub fn current_visitor_data(&self) -> Option<String> {
+        self.visitor_data
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .filter(|v| !v.is_empty())
     }
 
     fn is_italian(&self) -> bool {
@@ -248,7 +308,10 @@ impl YtClient {
         if let Some(ua) = user_agent.filter(|u| !u.is_empty()) {
             req = req.header("User-Agent", ua);
         }
-        let resp = req.send().await.map_err(|e| format!("rete: {e}"))?;
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| format!("network: {}", format_err_chain(&e)))?;
 
         let status = resp.status().as_u16();
         if status != 200 && status != 206 {
@@ -290,7 +353,7 @@ impl YtClient {
         let mut c0_resp = build_chunk_req(0, first_end, 1)
             .send()
             .await
-            .map_err(|e| format!("rete chunk 0: {e}"))?;
+            .map_err(|e| format!("network chunk 0: {}", format_err_chain(&e)))?;
         let c0_status = c0_resp.status().as_u16();
         if c0_status != 200 && c0_status != 206 {
             return Err(format!("CDN HTTP {c0_status} (chunk 0 range)"));
@@ -298,7 +361,7 @@ impl YtClient {
         let first_bytes = c0_resp
             .chunk()
             .await
-            .map_err(|e| format!("rete body chunk 0: {e}"))?;
+            .map_err(|e| format!("network body chunk 0: {}", format_err_chain(&e)))?;
         if first_bytes.as_ref().is_none_or(|b| b.is_empty()) {
             return Err(String::from("CDN empty body on chunk 0"));
         }
@@ -312,7 +375,7 @@ impl YtClient {
             let mid_resp = build_chunk_req(mid_start, mid_end, 2)
                 .send()
                 .await
-                .map_err(|e| format!("rete mid: {e}"))?;
+                .map_err(|e| format!("network mid: {}", format_err_chain(&e)))?;
             let mid_status = mid_resp.status().as_u16();
             if mid_status != 200 && mid_status != 206 {
                 return Err(format!("CDN HTTP {mid_status} (75% stream probe)"));
@@ -354,20 +417,33 @@ impl YtClient {
         client_type: ClientType,
         quality: AudioQuality,
         is_l1: bool,
+        prefer_mp4: bool,
+        allow_muxed: bool,
     ) -> Result<ResolvedStream, String> {
         let q = self.query();
-        let player = q
-            .player_from_client(video_id.as_str(), client_type)
-            .await
-            .map_err(|e| e.to_string())?;
+        let player = match q.player_from_client(video_id.as_str(), client_type).await {
+            Ok(p) => p,
+            Err(first_err) => {
+                let first_msg = format_err_chain(&first_err);
+                if is_retryable_transport_err(&first_msg) {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    q.player_from_client(video_id.as_str(), client_type)
+                        .await
+                        .map_err(|e| format_err_chain(&e))?
+                } else {
+                    return Err(first_msg);
+                }
+            }
+        };
 
         let ua = Some(q.user_agent(client_type).into_owned());
-        let candidates = ordered_audio_streams(&player.audio_streams, quality);
+        let candidates =
+            ordered_audio_streams_with_preference(&player.audio_streams, quality, prefer_mp4);
         if candidates.is_empty() {
-            return Err(String::from("nessuno stream audio con URL diretto"));
+            return Err(String::from("no direct audio stream URL"));
         }
 
-        let mut last_err = String::from("nessuno stream audio verificato");
+        let mut last_err = String::from("no verified audio stream");
         let client_label = format!("{client_type:?}");
 
         // 1. Prefer strictly audio-only adaptive streams (251 -> 140 -> 250 -> 249 -> 139)
@@ -408,39 +484,41 @@ impl YtClient {
             }
         }
 
-        // 2. Resilient fallback: progressive AAC stream (itag 18) when adaptive streams are
-        // PO-token gated mid-track. libmpv runs with `vid=no video=no` (demuxes audio track only).
-        for muxed in player.video_streams.iter().filter(|v| {
-            v.url.as_deref().is_some_and(|u| {
-                !u.is_empty() && !u.contains(".m3u8") && !u.contains("manifest.googlevideo.com")
-            })
-        }) {
-            let url = muxed.url.as_deref().unwrap_or_default();
-            match self.verify_stream_url(url, ua.as_deref()).await {
-                Ok((_, probed_len)) => {
-                    let now = Utc::now().timestamp();
-                    let valid_until_ts = player.valid_until.unix_timestamp();
-                    let url_exp = parse_url_expiry_utc(url, now);
-                    let expires_at_utc = valid_until_ts.min(url_exp).max(now + 1800);
+        // 2. Last-resort fallback: progressive muxed MP4 (`itag 18`) ONLY when explicitly allowed
+        // (after pure audio-only adaptive streams across AndroidVr / Ios / DesktopMusic fail).
+        if allow_muxed {
+            for muxed in player.video_streams.iter().filter(|v| {
+                v.url.as_deref().is_some_and(|u| {
+                    !u.is_empty() && !u.contains(".m3u8") && !u.contains("manifest.googlevideo.com")
+                })
+            }) {
+                let url = muxed.url.as_deref().unwrap_or_default();
+                match self.verify_stream_url(url, ua.as_deref()).await {
+                    Ok((_, probed_len)) => {
+                        let now = Utc::now().timestamp();
+                        let valid_until_ts = player.valid_until.unix_timestamp();
+                        let url_exp = parse_url_expiry_utc(url, now);
+                        let expires_at_utc = valid_until_ts.min(url_exp).max(now + 1800);
 
-                    return Ok(ResolvedStream {
-                        track_id: video_id.clone(),
-                        url: url.to_owned(),
-                        itag: muxed.itag,
-                        bitrate_kbps: 96,
-                        mime: String::from("audio/mp4 (demux)"),
-                        source: if is_l1 {
-                            ExtractSource::RustyPipeL1(client_label)
-                        } else {
-                            ExtractSource::RustyPipeL2(client_label)
-                        },
-                        expires_at_utc,
-                        user_agent: ua,
-                        content_length: probed_len,
-                    });
-                }
-                Err(err) => {
-                    last_err = format!("itag {}: {err}", muxed.itag);
+                        return Ok(ResolvedStream {
+                            track_id: video_id.clone(),
+                            url: url.to_owned(),
+                            itag: muxed.itag,
+                            bitrate_kbps: 96,
+                            mime: String::from("audio/mp4 (demux)"),
+                            source: if is_l1 {
+                                ExtractSource::RustyPipeL1(client_label)
+                            } else {
+                                ExtractSource::RustyPipeL2(client_label)
+                            },
+                            expires_at_utc,
+                            user_agent: ua,
+                            content_length: probed_len,
+                        });
+                    }
+                    Err(err) => {
+                        last_err = format!("itag {}: {err}", muxed.itag);
+                    }
                 }
             }
         }
@@ -451,8 +529,135 @@ impl YtClient {
     /// Daily internal health check: resolves a known stable videoId with L1 + Range probe.
     pub async fn run_health_check(&self) -> Result<ResolvedStream, String> {
         let id = TrackId::new(HEALTH_CHECK_VIDEO_ID);
-        self.try_rustypipe_client(&id, ClientType::DesktopMusic, AudioQuality::High, true)
-            .await
+        self.try_rustypipe_client(
+            &id,
+            ClientType::AndroidVr,
+            AudioQuality::High,
+            true,
+            false,
+            false,
+        )
+        .await
+    }
+
+    /// Resolves a verified audio stream across L1 -> L2 -> L3, optionally preferring MP4/AAC
+    /// (`itag 140`/`139`) for offline Android downloads (`MediaStore.Audio.Media` compatibility).
+    /// Always prefers pure audio-only adaptive streams (`251` Opus / `140` AAC) across `AndroidVr`
+    /// and `Ios` before ever falling back to muxed 360p progressive `itag 18`.
+    pub async fn resolve_stream_with_options(
+        &self,
+        track_id: &TrackId,
+        quality: AudioQuality,
+        allow_ytdlp: bool,
+        prefer_mp4: bool,
+    ) -> Result<ExtractionOutcome, YtError> {
+        let mut failures = Vec::new();
+
+        // ---- Level 1: AndroidVr pure audio-only (no base.js deobf, no PO-token 403s, ~250ms) ----
+        if !self.is_l1_backed_off() {
+            match self
+                .try_rustypipe_client(
+                    track_id,
+                    ClientType::AndroidVr,
+                    quality,
+                    true,
+                    prefer_mp4,
+                    false,
+                )
+                .await
+            {
+                Ok(stream) => {
+                    self.record_l1_success();
+                    info!(
+                        track = %track_id,
+                        itag = stream.itag,
+                        source = %stream.source.label(),
+                        "Stream resolved"
+                    );
+                    return Ok(ExtractionOutcome { stream, failures });
+                }
+                Err(err) => {
+                    warn!(track = %track_id, error = %err, "L1 RustyPipe (AndroidVr) extraction failed");
+                    self.record_l1_failure();
+                    failures.push(FailureReport {
+                        tier: "L1:AndroidVr".into(),
+                        error: err,
+                    });
+                }
+            }
+        }
+
+        // ---- Level 2: Alternate InnerTube clients (prefer pure audio-only first, then muxed) ----
+        for (ct, allow_muxed) in [
+            (ClientType::Ios, false),
+            (ClientType::DesktopMusic, true),
+            (ClientType::Android, true),
+            (ClientType::Tv, true),
+            (ClientType::Desktop, true),
+        ] {
+            match self
+                .try_rustypipe_client(track_id, ct, quality, false, prefer_mp4, allow_muxed)
+                .await
+            {
+                Ok(stream) => {
+                    info!(
+                        track = %track_id,
+                        itag = stream.itag,
+                        source = %stream.source.label(),
+                        "Stream resolved via L2 fallback"
+                    );
+                    return Ok(ExtractionOutcome { stream, failures });
+                }
+                Err(err) => {
+                    debug!(track = %track_id, client = ?ct, error = %err, "L2 client failed");
+                    failures.push(FailureReport {
+                        tier: format!("L2:{ct:?}"),
+                        error: err,
+                    });
+                }
+            }
+        }
+
+        // ---- Level 3: yt-dlp.exe fallback ----
+        if let Some(bin) = ytdlp::locate_yt_dlp(&self.yt_dlp_path) {
+            match ytdlp::resolve_via_yt_dlp(&bin, track_id, quality).await {
+                Ok(mut stream) => match self
+                    .verify_stream_url(&stream.url, stream.user_agent.as_deref())
+                    .await
+                {
+                    Ok((_, len)) => {
+                        stream.content_length = len;
+                        info!(
+                            track = %track_id,
+                            itag = stream.itag,
+                            "Stream resolved via L3 yt-dlp"
+                        );
+                        return Ok(ExtractionOutcome { stream, failures });
+                    }
+                    Err(err) => {
+                        failures.push(FailureReport {
+                            tier: "L3:yt-dlp-verify".into(),
+                            error: err,
+                        });
+                    }
+                },
+                Err(err) => {
+                    failures.push(FailureReport {
+                        tier: "L3:yt-dlp".into(),
+                        error: err.to_string(),
+                    });
+                }
+            }
+        } else if !allow_ytdlp && cfg!(not(target_os = "android")) {
+            return Err(YtError::YtDlpRequired);
+        }
+
+        let summary = failures
+            .iter()
+            .map(|f| format!("{}={}", f.tier, f.error))
+            .collect::<Vec<_>>()
+            .join("; ");
+        Err(YtError::AllTiersFailed(summary))
     }
 }
 
@@ -465,106 +670,8 @@ impl StreamResolver for YtClient {
     ) -> Pin<Box<dyn Future<Output = Result<ExtractionOutcome, YtError>> + Send + '_>> {
         let track_id = track_id.clone();
         Box::pin(async move {
-            let mut failures = Vec::new();
-
-            // ---- Level 1: RustyPipe DesktopMusic (WEB_REMIX) + local deobfuscator ----
-            if !self.is_l1_backed_off() {
-                match self
-                    .try_rustypipe_client(&track_id, ClientType::DesktopMusic, quality, true)
-                    .await
-                {
-                    Ok(stream) => {
-                        self.record_l1_success();
-                        info!(
-                            track = %track_id,
-                            itag = stream.itag,
-                            source = %stream.source.label(),
-                            "Stream resolved"
-                        );
-                        return Ok(ExtractionOutcome { stream, failures });
-                    }
-                    Err(err) => {
-                        warn!(track = %track_id, error = %err, "L1 RustyPipe (DesktopMusic) extraction failed");
-                        self.record_l1_failure();
-                        failures.push(FailureReport {
-                            tier: "L1:DesktopMusic".into(),
-                            error: err,
-                        });
-                    }
-                }
-            }
-
-            // ---- Level 2: Alternate InnerTube clients (AndroidVr, Android, Tv, Ios, Desktop) ----
-            for ct in [
-                ClientType::AndroidVr,
-                ClientType::Android,
-                ClientType::Tv,
-                ClientType::Ios,
-                ClientType::Desktop,
-            ] {
-                match self
-                    .try_rustypipe_client(&track_id, ct, quality, false)
-                    .await
-                {
-                    Ok(stream) => {
-                        info!(
-                            track = %track_id,
-                            itag = stream.itag,
-                            source = %stream.source.label(),
-                            "Stream resolved via L2 fallback"
-                        );
-                        return Ok(ExtractionOutcome { stream, failures });
-                    }
-                    Err(err) => {
-                        debug!(track = %track_id, client = ?ct, error = %err, "L2 client failed");
-                        failures.push(FailureReport {
-                            tier: format!("L2:{ct:?}"),
-                            error: err,
-                        });
-                    }
-                }
-            }
-
-            // ---- Level 3: yt-dlp.exe fallback ----
-            if let Some(bin) = ytdlp::locate_yt_dlp(&self.yt_dlp_path) {
-                match ytdlp::resolve_via_yt_dlp(&bin, &track_id, quality).await {
-                    Ok(mut stream) => match self
-                        .verify_stream_url(&stream.url, stream.user_agent.as_deref())
-                        .await
-                    {
-                        Ok((_, len)) => {
-                            stream.content_length = len;
-                            info!(
-                                track = %track_id,
-                                itag = stream.itag,
-                                "Stream resolved via L3 yt-dlp"
-                            );
-                            return Ok(ExtractionOutcome { stream, failures });
-                        }
-                        Err(err) => {
-                            failures.push(FailureReport {
-                                tier: "L3:yt-dlp-verify".into(),
-                                error: err,
-                            });
-                        }
-                    },
-                    Err(err) => {
-                        failures.push(FailureReport {
-                            tier: "L3:yt-dlp".into(),
-                            error: err.to_string(),
-                        });
-                    }
-                }
-            } else if !allow_ytdlp && cfg!(not(target_os = "android")) {
-                return Err(YtError::YtDlpRequired);
-            }
-
-            let summary = failures
-                .iter()
-                .map(|f| format!("{}={}", f.tier, f.error))
-                .collect::<Vec<_>>()
-                .join("; ");
-            Err(YtError::AllTiersFailed(summary))
+            self.resolve_stream_with_options(&track_id, quality, allow_ytdlp, false)
+                .await
         })
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
@@ -321,22 +323,29 @@ class MainActivity : ComponentActivity() {
                             onToggleDownload = vm::toggleDownload,
                             onPlayQueueIndex = vm::playQueueIndex,
                             onAdjustLyricsOffset = vm::adjustLyricsOffset,
+                            onRetryLyrics = vm::retryLyrics,
                             onHandoffToPc = vm::handoffPhoneToPc,
                         )
                     }
 
-                    // Toast Snackbar
+                    // Toast Snackbar (strictly bounded to 3 lines so errors never obscure the screen)
                     SnackbarHost(
                         hostState = snackbarHost,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp)
                             .padding(bottom = snackbarBottomPad),
                     ) { data ->
                         Snackbar(
-                            snackbarData = data,
                             containerColor = MusikColors.SurfaceRaised,
                             contentColor = Color.White,
-                        )
+                        ) {
+                            Text(
+                                text = data.visuals.message,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

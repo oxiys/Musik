@@ -32,6 +32,7 @@ struct RegistryState {
 pub struct RangeProxy {
     port: u16,
     state: Arc<RwLock<RegistryState>>,
+    http: Arc<RwLock<reqwest::Client>>,
 }
 
 impl RangeProxy {
@@ -42,13 +43,15 @@ impl RangeProxy {
             map: HashMap::new(),
             order: VecDeque::new(),
         }));
+        let http_slot = Arc::new(RwLock::new(http));
 
         let state_bg = Arc::clone(&state);
+        let http_bg = Arc::clone(&http_slot);
         tokio::spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((socket, _)) => {
-                        let http_c = http.clone();
+                        let http_c = Arc::clone(&http_bg);
                         let state_c = Arc::clone(&state_bg);
                         tokio::spawn(async move {
                             if let Err(err) = handle_connection(socket, http_c, state_c).await {
@@ -65,7 +68,18 @@ impl RangeProxy {
         });
 
         debug!(port, "Local RangeProxy listening on 127.0.0.1");
-        Ok(Self { port, state })
+        Ok(Self {
+            port,
+            state,
+            http: http_slot,
+        })
+    }
+
+    /// Hot-swaps the upstream `reqwest::Client` (used on Android network transitions to drop stale sockets).
+    pub fn replace_http(&self, http: reqwest::Client) {
+        if let Ok(mut guard) = self.http.write() {
+            *guard = http;
+        }
     }
 
     /// Registers a resolved stream and returns its local loopback URL for the player.
@@ -106,9 +120,15 @@ impl RangeProxy {
     }
 }
 
+fn snapshot_http(http: &Arc<RwLock<reqwest::Client>>) -> reqwest::Client {
+    http.read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|e| e.into_inner().clone())
+}
+
 async fn handle_connection(
     socket: TcpStream,
-    http: reqwest::Client,
+    http_slot: Arc<RwLock<reqwest::Client>>,
     state: Arc<RwLock<RegistryState>>,
 ) -> std::io::Result<()> {
     let _ = socket.set_nodelay(true);
@@ -161,6 +181,7 @@ async fn handle_connection(
 
     let Some(total) = entry.content_length else {
         // Fallback streaming passthrough when upstream length is unknown
+        let http = snapshot_http(&http_slot);
         let mut req = http.get(&entry.url);
         if let Some(ua) = entry.user_agent.as_deref().filter(|u| !u.is_empty()) {
             req = req.header("User-Agent", ua);
@@ -255,6 +276,7 @@ async fn handle_connection(
     while cursor <= end {
         let chunk_end = (cursor + CHUNK_SIZE - 1).min(end);
         let rn = entry.rn_counter.fetch_add(1, Ordering::Relaxed);
+        let http = snapshot_http(&http_slot);
         let resp = fetch_upstream_chunk(
             &http,
             &entry.url,
@@ -266,7 +288,7 @@ async fn handle_connection(
         )
         .await;
 
-        let Some(resp) = resp else {
+        let Some((resp, used_query_range)) = resp else {
             if !headers_sent {
                 writer
                     .write_all(
@@ -277,8 +299,19 @@ async fn handle_connection(
             break;
         };
 
-        // Never inject full-file 200 OK body from offset 0 into a seeked 206 response.
-        let mut skip_bytes = if cursor > 0 && resp.status() == reqwest::StatusCode::OK {
+        // Never inject a full-file 200 OK body from offset 0 into a seeked 206 response.
+        // CRITICAL: YouTube's `&range=start-end&rn=N` ALWAYS returns `200 OK` whose body
+        // already starts at `cursor` (with `Content-Length == expected_chunk_len`). Only skip
+        // bytes when we sent an HTTP `Range:` header (NOT `&range=`) AND upstream returned a
+        // full-file `200 OK` larger than the requested chunk.
+        let expected_chunk_len = chunk_end - cursor + 1;
+        let mut skip_bytes = if !used_query_range
+            && cursor > 0
+            && resp.status() == reqwest::StatusCode::OK
+            && resp
+                .content_length()
+                .is_none_or(|len| len > expected_chunk_len)
+        {
             cursor
         } else {
             0
@@ -308,11 +341,19 @@ async fn handle_connection(
                     if slice.is_empty() {
                         continue;
                     }
-                    if writer.write_all(slice).await.is_err() {
+                    let remaining = (end - cursor + 1) as usize;
+                    let to_write = &slice[..slice.len().min(remaining)];
+                    if to_write.is_empty() {
+                        break;
+                    }
+                    if writer.write_all(to_write).await.is_err() {
                         // Client closed connection on seek or stop — normal
                         return Ok(());
                     }
-                    cursor = cursor.saturating_add(slice.len() as u64);
+                    cursor = cursor.saturating_add(to_write.len() as u64);
+                    if cursor > end {
+                        break;
+                    }
                 }
                 Err(err) => {
                     debug!("Upstream stream read interrupted at cursor={cursor}: {err}");
@@ -328,8 +369,9 @@ async fn handle_connection(
             }
             tokio::time::sleep(Duration::from_millis(80)).await;
             let rn_retry = entry.rn_counter.fetch_add(1, Ordering::Relaxed);
-            if let Some(retry_resp) = fetch_upstream_chunk(
-                &http,
+            let retry_http = snapshot_http(&http_slot);
+            if let Some((retry_resp, retry_used_query_range)) = fetch_upstream_chunk(
+                &retry_http,
                 &entry.url,
                 entry.user_agent.as_deref(),
                 is_googlevideo,
@@ -339,7 +381,13 @@ async fn handle_connection(
             )
             .await
             {
-                let mut retry_skip = if cursor > 0 && retry_resp.status() == reqwest::StatusCode::OK
+                let retry_expected = chunk_end - cursor + 1;
+                let mut retry_skip = if !retry_used_query_range
+                    && cursor > 0
+                    && retry_resp.status() == reqwest::StatusCode::OK
+                    && retry_resp
+                        .content_length()
+                        .is_none_or(|len| len > retry_expected)
                 {
                     cursor
                 } else {
@@ -359,10 +407,21 @@ async fn handle_connection(
                     } else {
                         &chunk[..]
                     };
-                    if !slice.is_empty() && writer.write_all(slice).await.is_err() {
+                    if slice.is_empty() {
+                        continue;
+                    }
+                    let remaining = (end - cursor + 1) as usize;
+                    let to_write = &slice[..slice.len().min(remaining)];
+                    if to_write.is_empty() {
+                        break;
+                    }
+                    if writer.write_all(to_write).await.is_err() {
                         return Ok(());
                     }
-                    cursor = cursor.saturating_add(slice.len() as u64);
+                    cursor = cursor.saturating_add(to_write.len() as u64);
+                    if cursor > end {
+                        break;
+                    }
                 }
             }
             if cursor <= chunk_end {
@@ -383,7 +442,7 @@ async fn fetch_upstream_chunk(
     cursor: u64,
     chunk_end: u64,
     rn: u64,
-) -> Option<reqwest::Response> {
+) -> Option<(reqwest::Response, bool)> {
     let apply_ua = |mut req: reqwest::RequestBuilder| {
         if let Some(ua) = user_agent.filter(|u| !u.is_empty()) {
             req = req.header("User-Agent", ua);
@@ -402,7 +461,7 @@ async fn fetch_upstream_chunk(
                 rn + u64::from(attempt)
             );
             match apply_ua(http.get(ranged_url)).send().await {
-                Ok(r) if r.status().is_success() => return Some(r),
+                Ok(r) if r.status().is_success() => return Some((r, true)),
                 Ok(r) => {
                     debug!(status = %r.status(), cursor, chunk_end, attempt, "googlevideo &range= failed, falling back to HTTP Range");
                 }
@@ -419,7 +478,7 @@ async fn fetch_upstream_chunk(
         .send()
         .await
         {
-            Ok(r) if r.status().is_success() => return Some(r),
+            Ok(r) if r.status().is_success() => return Some((r, false)),
             Ok(r) => {
                 warn!(status = %r.status(), cursor, chunk_end, attempt, "Upstream chunk HTTP error");
             }
@@ -506,5 +565,85 @@ mod tests {
         assert!(!guard.map.contains_key("t2-251"));
         assert!(guard.map.contains_key("t34-251"));
         assert!(guard.map.contains_key("t3-251"));
+    }
+
+    #[tokio::test]
+    async fn test_range_proxy_streams_multi_chunk_200_ok_without_truncation() {
+        // Simulates YouTube `googlevideo.com` which returns `HTTP 200 OK` with ONLY the
+        // requested chunk bytes for every `&range=start-end&rn=N` request.
+        let payload: Vec<u8> = (0..(CHUNK_SIZE as usize * 2 + 12_345))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let payload_arc = Arc::new(payload.clone());
+
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up_port = upstream.local_addr().unwrap().port();
+        let payload_srv = Arc::clone(&payload_arc);
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = upstream.accept().await {
+                let data = Arc::clone(&payload_srv);
+                tokio::spawn(async move {
+                    let (rd, mut wr) = sock.split();
+                    let mut br = BufReader::new(rd);
+                    let mut req_line = String::new();
+                    if br.read_line(&mut req_line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    loop {
+                        let mut h = String::new();
+                        let n = br.read_line(&mut h).await.unwrap_or(0);
+                        if n == 0 || h == "\r\n" || h == "\n" {
+                            break;
+                        }
+                    }
+                    let path = req_line.split_whitespace().nth(1).unwrap_or("");
+                    let range_pair = path
+                        .split('?')
+                        .nth(1)
+                        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("range=")))
+                        .and_then(|r| r.split_once('-'));
+                    let (s, e) = if let Some((a, b)) = range_pair {
+                        (
+                            a.parse::<usize>().unwrap_or(0),
+                            b.parse::<usize>().unwrap_or(data.len() - 1),
+                        )
+                    } else {
+                        (0, data.len() - 1)
+                    };
+                    let slice = &data[s..=e.min(data.len() - 1)];
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        slice.len()
+                    );
+                    let _ = wr.write_all(hdr.as_bytes()).await;
+                    let _ = wr.write_all(slice).await;
+                });
+            }
+        });
+
+        let http = reqwest::Client::new();
+        let proxy = RangeProxy::start(http.clone()).await.unwrap();
+        let stream = ResolvedStream {
+            track_id: TrackId::new("multi"),
+            url: format!("http://127.0.0.1:{up_port}/videoplayback?host=googlevideo.com"),
+            itag: 251,
+            bitrate_kbps: 160,
+            mime: String::from("audio/webm"),
+            source: ExtractSource::RustyPipeL2(String::from("AndroidVr")),
+            expires_at_utc: 1_900_000_000,
+            user_agent: None,
+            content_length: Some(payload.len() as u64),
+        };
+        let local_url = proxy.register(&stream).unwrap();
+        let body = http
+            .get(local_url)
+            .send()
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        assert_eq!(body.len(), payload.len());
+        assert_eq!(&body[..], &payload[..]);
     }
 }

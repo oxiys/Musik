@@ -2,6 +2,10 @@ package com.musik.app
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.util.Log
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -23,7 +27,13 @@ import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import java.io.File
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Memory-disciplined Application singleton targeting 50–100 MB RAM and minimal battery drain:
@@ -37,6 +47,7 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lastNetworkHandle = AtomicLong(-1L)
 
     @Volatile
     var isAppInForeground: Boolean = false
@@ -53,7 +64,7 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     val settingsStore: SettingsStore by lazy { SettingsStore(this) }
 
     val trackDownloader: TrackDownloader by lazy {
-        TrackDownloader(this, repository, sharedHttpClient, settingsStore, repository.json)
+        TrackDownloader(this, repository, loopbackSafeHttpClient, settingsStore, repository.json)
     }
 
     val playbackManager: PlaybackManager by lazy {
@@ -68,6 +79,59 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
             .writeTimeout(15, TimeUnit.SECONDS)
             .pingInterval(25, TimeUnit.SECONDS)
             .build()
+    }
+
+    /**
+     * Loopback-safe OkHttpClient bypassing system/VPN proxies for `127.0.0.1` (`RangeProxy`)
+     * with generous read timeout for full-track offline downloads on slower cellular links.
+     */
+    val loopbackSafeHttpClient: OkHttpClient by lazy {
+        sharedHttpClient.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .proxySelector(
+                object : ProxySelector() {
+                    override fun select(uri: URI?): List<Proxy> {
+                        val host = uri?.host.orEmpty()
+                        return if (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+                            listOf(Proxy.NO_PROXY)
+                        } else {
+                            ProxySelector.getDefault().select(uri)
+                        }
+                    }
+
+                    override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) = Unit
+                },
+            )
+            .build()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerNetworkChangeWatcher()
+    }
+
+    private fun registerNetworkChangeWatcher() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        val handle = network.networkHandle
+                        val prev = lastNetworkHandle.getAndSet(handle)
+                        if (prev != -1L && prev != handle) {
+                            Log.i("MusikApp", "Active network changed ($prev -> $handle); resetting HTTP pools")
+                            ioScope.launch {
+                                runCatching { sharedHttpClient.connectionPool.evictAll() }
+                                MusikNative.resetNetworkIfReady()
+                            }
+                        }
+                    }
+                },
+            )
+        }.onFailure { err ->
+            Log.w("MusikApp", "Could not register network callback: ${err.message}")
+        }
     }
 
     fun setAppForeground(foreground: Boolean) {

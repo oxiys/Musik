@@ -119,6 +119,7 @@ class MusikRepository {
         trackId: String,
         dataSaver: Boolean = false,
         bypassCache: Boolean = false,
+        preferMp4: Boolean = false,
     ): Result<ResolvedStreamInfo> =
         rpc(
             "resolve_stream",
@@ -126,14 +127,16 @@ class MusikRepository {
                 put("track_id", trackId)
                 put("data_saver", dataSaver)
                 put("bypass_cache", bypassCache)
+                put("prefer_mp4", preferMp4)
             },
         )
 
-    suspend fun lyrics(track: Track): Result<LyricsModel> =
+    suspend fun lyrics(track: Track, bypassCache: Boolean = false): Result<LyricsModel> =
         rpc(
             "lyrics",
             buildJsonObject {
                 put("track", json.encodeToJsonElement(track))
+                put("bypass_cache", bypassCache)
             },
         )
 

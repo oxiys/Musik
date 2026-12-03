@@ -158,6 +158,7 @@
     <string name="settings_version">Versione %1$s</string>
     <string name="stream_load_error">Impossibile caricare lo stream audio</string>
     <string name="playback_error">Errore riproduzione: %1$s</string>
+    <string name="download_failed">Download fallito: %1$s</string>
     <string name="loading_ellipsis">Caricamento…</string>
     <string name="invalid_qr_token">Link QR senza token valido</string>
     <string name="pc_token_revoked">Token revocato dal PC: scansiona il nuovo QR</string>

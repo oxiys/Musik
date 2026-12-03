@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 use tracing::{error, info, warn};
 
 const STREAM_SAFETY_MARGIN_SECS: i64 = 600; // 10 minutes
-const LYRICS_NONE_TTL_SECS: i64 = 7 * 24 * 3600; // 7 days
+const LYRICS_NONE_TTL_SECS: i64 = 15 * 60; // 15 minutes (never permanently lock out lyrics after outages)
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -634,6 +634,7 @@ impl Store {
     pub async fn clear_stream_cache(&self) -> StoreResult<()> {
         self.exec(move |conn| {
             conn.execute("DELETE FROM stream_cache", [])?;
+            conn.execute("DELETE FROM lyrics_cache WHERE kind = 'none'", [])?;
             Ok(())
         })
         .await

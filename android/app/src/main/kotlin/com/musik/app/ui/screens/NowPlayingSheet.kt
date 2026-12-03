@@ -81,6 +81,7 @@ fun NowPlayingSheet(
     onToggleDownload: (Track) -> Unit = {},
     onPlayQueueIndex: (Int) -> Unit,
     onAdjustLyricsOffset: (Int) -> Unit,
+    onRetryLyrics: () -> Unit = {},
     onHandoffToPc: () -> Unit,
 ) {
     val track = playback.currentTrack ?: return
@@ -348,8 +349,47 @@ fun NowPlayingSheet(
                                     color = MusikColors.Text1,
                                 )
                             }
+                        } else if (playback.lyricsLoading) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = accent,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
                         } else {
-                            CenterMessage(stringResource(R.string.lyrics_unavailable))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 24.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.lyrics_unavailable),
+                                    color = MusikColors.Text2,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MusikColors.Surface1)
+                                        .border(1.dp, MusikColors.Stroke, RoundedCornerShape(999.dp))
+                                        .clickable(onClick = onRetryLyrics)
+                                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.retry),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MusikColors.Text1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
