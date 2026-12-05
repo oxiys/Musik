@@ -2,14 +2,54 @@ use futures_util::StreamExt;
 use glassmusic_core::ResolvedStream;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
 const CHUNK_SIZE: u64 = 512 * 1024; // 512 KiB bounded Range chunks
 const MAX_REGISTERED_STREAMS: usize = 32;
+/// Strictly cap active in-RAM Chunk-0 warm-up buffers (current + prefetched next = <= 1 MiB max).
+const MAX_WARM_BUFFERS: usize = 2;
+
+struct Chunk0State {
+    bytes: Vec<u8>,
+    done: bool,
+    failed: bool,
+}
+
+struct Chunk0Prefetch {
+    chunk_end: u64,
+    state: Mutex<Chunk0State>,
+    notify: Notify,
+    task: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Chunk0Prefetch {
+    fn new(chunk_end: u64) -> Arc<Self> {
+        Arc::new(Self {
+            chunk_end,
+            state: Mutex::new(Chunk0State {
+                bytes: Vec::with_capacity(64 * 1024),
+                done: false,
+                failed: false,
+            }),
+            notify: Notify::new(),
+            task: Mutex::new(None),
+        })
+    }
+
+    fn abort(&self) {
+        if let Ok(mut guard) = self.task.lock()
+            && let Some(handle) = guard.take()
+        {
+            handle.abort();
+        }
+    }
+}
 
 #[derive(Clone)]
 struct StreamEntry {
@@ -18,11 +58,13 @@ struct StreamEntry {
     content_length: Option<u64>,
     mime: String,
     rn_counter: Arc<AtomicU64>,
+    chunk0: Arc<Mutex<Option<Arc<Chunk0Prefetch>>>>,
 }
 
 struct RegistryState {
     map: HashMap<String, StreamEntry>,
     order: VecDeque<String>,
+    warm_order: VecDeque<String>,
 }
 
 /// Lightweight loopback (`127.0.0.1`) HTTP Range chunking proxy.
@@ -42,6 +84,7 @@ impl RangeProxy {
         let state = Arc::new(RwLock::new(RegistryState {
             map: HashMap::new(),
             order: VecDeque::new(),
+            warm_order: VecDeque::new(),
         }));
         let http_slot = Arc::new(RwLock::new(http));
 
@@ -84,6 +127,18 @@ impl RangeProxy {
 
     /// Registers a resolved stream and returns its local loopback URL for the player.
     pub fn register(&self, stream: &ResolvedStream) -> Option<String> {
+        self.register_with_warmup(stream, true)
+    }
+
+    /// Registers a resolved stream and optionally starts streaming Chunk 0 (first 512 KiB)
+    /// into a bounded in-memory slot immediately so the HTTP/TLS fetch overlaps with player setup.
+    /// At most `MAX_WARM_BUFFERS` (2 = <= 1 MiB) are ever kept in RAM, and each buffer is freed
+    /// immediately once the player consumes Chunk 0.
+    pub fn register_with_warmup(
+        &self,
+        stream: &ResolvedStream,
+        warm_chunk0: bool,
+    ) -> Option<String> {
         let content_length = stream.content_length.filter(|&len| len > 0);
         let token = format!("{}-{}", stream.track_id.as_str(), stream.itag);
         let clean_mime = stream
@@ -95,6 +150,37 @@ impl RangeProxy {
             .next()
             .unwrap_or("")
             .trim();
+
+        // Reuse existing in-flight/completed Chunk-0 buffer if the exact same URL is already warmed
+        let existing_chunk0 = self.state.read().ok().and_then(|reg| {
+            reg.map
+                .get(&token)
+                .filter(|e| e.url == stream.url && e.content_length == content_length)
+                .and_then(|e| e.chunk0.lock().ok().and_then(|g| g.clone()))
+                .filter(|c0| c0.state.lock().map(|s| !s.failed).unwrap_or(false))
+        });
+
+        let chunk0_arc = if let Some(reused) = existing_chunk0 {
+            Some(reused)
+        } else if warm_chunk0 && let Some(total) = content_length {
+            let chunk_end = (CHUNK_SIZE - 1).min(total.saturating_sub(1));
+            let prefetch = Chunk0Prefetch::new(chunk_end);
+            let p_bg = Arc::clone(&prefetch);
+            let http = snapshot_http(&self.http);
+            let url = stream.url.clone();
+            let ua = stream.user_agent.clone();
+            let is_googlevideo = url.contains("googlevideo.com");
+            let handle = tokio::spawn(async move {
+                run_chunk0_warmup(http, url, ua, is_googlevideo, chunk_end, p_bg).await;
+            });
+            if let Ok(mut guard) = prefetch.task.lock() {
+                *guard = Some(handle);
+            }
+            Some(prefetch)
+        } else {
+            None
+        };
+
         let entry = StreamEntry {
             url: stream.url.clone(),
             user_agent: stream.user_agent.clone(),
@@ -104,20 +190,130 @@ impl RangeProxy {
             } else {
                 clean_mime.to_owned()
             },
-            rn_counter: Arc::new(AtomicU64::new(1)),
+            rn_counter: Arc::new(AtomicU64::new(if chunk0_arc.is_some() { 2 } else { 1 })),
+            chunk0: Arc::new(Mutex::new(chunk0_arc.clone())),
         };
+
         if let Ok(mut reg) = self.state.write() {
+            if let Some(old) = reg.map.get(&token)
+                && let Ok(mut old_c0) = old.chunk0.lock()
+                && let Some(prev) = old_c0.take()
+                && !chunk0_arc.as_ref().is_some_and(|c| Arc::ptr_eq(c, &prev))
+            {
+                prev.abort();
+            }
             reg.order.retain(|t| t != &token);
             reg.order.push_back(token.clone());
             reg.map.insert(token.clone(), entry);
+
+            if chunk0_arc.is_some() {
+                reg.warm_order.retain(|t| t != &token);
+                reg.warm_order.push_back(token.clone());
+                while reg.warm_order.len() > MAX_WARM_BUFFERS {
+                    if let Some(old_tok) = reg.warm_order.pop_front()
+                        && let Some(old_entry) = reg.map.get(&old_tok)
+                        && let Ok(mut c0_guard) = old_entry.chunk0.lock()
+                        && let Some(evicted_c0) = c0_guard.take()
+                    {
+                        evicted_c0.abort();
+                    }
+                }
+            }
+
             while reg.order.len() > MAX_REGISTERED_STREAMS {
                 if let Some(evicted) = reg.order.pop_front() {
-                    reg.map.remove(&evicted);
+                    reg.warm_order.retain(|t| t != &evicted);
+                    if let Some(old_entry) = reg.map.remove(&evicted)
+                        && let Ok(mut c0_guard) = old_entry.chunk0.lock()
+                        && let Some(evicted_c0) = c0_guard.take()
+                    {
+                        evicted_c0.abort();
+                    }
                 }
             }
         }
         Some(format!("http://127.0.0.1:{}/stream/{token}", self.port))
     }
+
+    /// Drops any cached Chunk-0 warm-up buffers immediately (called on memory trim / backgrounding).
+    pub fn clear_warm_buffers(&self) {
+        if let Ok(mut reg) = self.state.write() {
+            reg.warm_order.clear();
+            for entry in reg.map.values() {
+                if let Ok(mut c0_guard) = entry.chunk0.lock()
+                    && let Some(c0) = c0_guard.take()
+                {
+                    c0.abort();
+                }
+            }
+        }
+    }
+}
+
+async fn run_chunk0_warmup(
+    http: reqwest::Client,
+    url: String,
+    user_agent: Option<String>,
+    is_googlevideo: bool,
+    chunk_end: u64,
+    prefetch: Arc<Chunk0Prefetch>,
+) {
+    let expected = (chunk_end + 1) as usize;
+    let Some((resp, _used_query_range)) = fetch_upstream_chunk(
+        &http,
+        &url,
+        user_agent.as_deref(),
+        is_googlevideo,
+        0,
+        chunk_end,
+        1,
+    )
+    .await
+    else {
+        if let Ok(mut st) = prefetch.state.lock() {
+            st.failed = true;
+            st.done = true;
+        }
+        prefetch.notify.notify_waiters();
+        return;
+    };
+
+    let mut stream = resp.bytes_stream();
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(chunk) => {
+                if chunk.is_empty() {
+                    continue;
+                }
+                let reached_end = if let Ok(mut st) = prefetch.state.lock() {
+                    let remaining = expected.saturating_sub(st.bytes.len());
+                    if remaining > 0 {
+                        let take = chunk.len().min(remaining);
+                        st.bytes.extend_from_slice(&chunk[..take]);
+                    }
+                    st.bytes.len() >= expected
+                } else {
+                    true
+                };
+                prefetch.notify.notify_waiters();
+                if reached_end {
+                    break;
+                }
+            }
+            Err(err) => {
+                debug!("Chunk0 warm-up stream interrupted: {err}");
+                break;
+            }
+        }
+    }
+
+    if let Ok(mut st) = prefetch.state.lock() {
+        if st.bytes.is_empty() {
+            st.failed = true;
+        }
+        st.done = true;
+    }
+    prefetch.notify.notify_waiters();
 }
 
 fn snapshot_http(http: &Arc<RwLock<reqwest::Client>>) -> reqwest::Client {
@@ -273,8 +469,75 @@ async fn handle_connection(
     let is_googlevideo = entry.url.contains("googlevideo.com");
     let mut headers_sent = false;
     let mut cursor = start;
+
+    // Fast-path: attach directly to the already in-flight (or completed) Chunk-0 warm-up buffer
+    // whenever the player starts reading inside Chunk 0. Bytes stream out packet-by-packet as they
+    // arrive, and the buffer is freed as soon as Chunk 0 finishes streaming.
+    let maybe_chunk0 = entry.chunk0.lock().ok().and_then(|g| g.clone());
+    if let Some(ref c0) = maybe_chunk0
+        && cursor <= c0.chunk_end
+    {
+        let warm_limit = end.min(c0.chunk_end);
+        let mut warm_failed = false;
+        loop {
+            let notified = c0.notify.notified();
+            tokio::pin!(notified);
+            // Register waiter BEFORE locking state so notify_waiters() can never race past us.
+            notified.as_mut().enable();
+            let (slice_copy, is_done, is_failed) = {
+                let st = c0.state.lock().unwrap_or_else(|e| e.into_inner());
+                let cur_idx = cursor as usize;
+                let max_idx = (warm_limit as usize + 1).min(st.bytes.len());
+                let slice = if cur_idx < max_idx {
+                    Some(st.bytes[cur_idx..max_idx].to_vec())
+                } else {
+                    None
+                };
+                (slice, st.done, st.failed)
+            };
+
+            if let Some(data) = slice_copy {
+                if !headers_sent {
+                    writer.write_all(build_header().as_bytes()).await?;
+                    headers_sent = true;
+                }
+                if writer.write_all(&data).await.is_err() {
+                    return Ok(());
+                }
+                cursor = cursor.saturating_add(data.len() as u64);
+                if cursor > warm_limit {
+                    break;
+                }
+            } else if is_done {
+                warm_failed = is_failed && !headers_sent;
+                break;
+            } else {
+                notified.await;
+            }
+        }
+
+        // Release Chunk-0 RAM immediately once we passed Chunk 0 (or if it failed)
+        if (cursor > c0.chunk_end || warm_failed)
+            && let Ok(mut guard) = entry.chunk0.lock()
+            && guard.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, c0))
+        {
+            *guard = None;
+        }
+
+        if warm_failed {
+            writer
+                .write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await?;
+            return Ok(());
+        }
+    }
+
+    let mut chunk_stalls: u8 = 0;
     while cursor <= end {
         let chunk_end = (cursor + CHUNK_SIZE - 1).min(end);
+        let before_cursor = cursor;
         let rn = entry.rn_counter.fetch_add(1, Ordering::Relaxed);
         let http = snapshot_http(&http_slot);
         let resp = fetch_upstream_chunk(
@@ -362,71 +625,25 @@ async fn handle_connection(
             }
         }
 
+        // If the upstream response closed early (transient CDN reset / mobile blip),
+        // loop back cleanly from `cursor` with bounded retries instead of truncating the body.
         if cursor <= chunk_end {
-            // Transient upstream reset mid-chunk: retry once before aborting
-            if cursor == 0 && !headers_sent {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(80)).await;
-            let rn_retry = entry.rn_counter.fetch_add(1, Ordering::Relaxed);
-            let retry_http = snapshot_http(&http_slot);
-            if let Some((retry_resp, retry_used_query_range)) = fetch_upstream_chunk(
-                &retry_http,
-                &entry.url,
-                entry.user_agent.as_deref(),
-                is_googlevideo,
-                cursor,
-                chunk_end,
-                rn_retry,
-            )
-            .await
-            {
-                let retry_expected = chunk_end - cursor + 1;
-                let mut retry_skip = if !retry_used_query_range
-                    && cursor > 0
-                    && retry_resp.status() == reqwest::StatusCode::OK
-                    && retry_resp
-                        .content_length()
-                        .is_none_or(|len| len > retry_expected)
-                {
-                    cursor
-                } else {
-                    0
-                };
-                let mut rs = retry_resp.bytes_stream();
-                while let Some(Ok(chunk)) = rs.next().await {
-                    let slice = if retry_skip > 0 {
-                        let clen = chunk.len() as u64;
-                        if retry_skip >= clen {
-                            retry_skip -= clen;
-                            continue;
-                        }
-                        let off = retry_skip as usize;
-                        retry_skip = 0;
-                        &chunk[off..]
-                    } else {
-                        &chunk[..]
-                    };
-                    if slice.is_empty() {
-                        continue;
-                    }
-                    let remaining = (end - cursor + 1) as usize;
-                    let to_write = &slice[..slice.len().min(remaining)];
-                    if to_write.is_empty() {
-                        break;
-                    }
-                    if writer.write_all(to_write).await.is_err() {
-                        return Ok(());
-                    }
-                    cursor = cursor.saturating_add(to_write.len() as u64);
-                    if cursor > end {
-                        break;
-                    }
+            if cursor > before_cursor {
+                chunk_stalls = 0;
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            } else {
+                chunk_stalls = chunk_stalls.saturating_add(1);
+                if chunk_stalls >= 3 {
+                    warn!(
+                        cursor,
+                        chunk_end, "Aborting stream after 3 stalled chunk retries"
+                    );
+                    break;
                 }
+                tokio::time::sleep(Duration::from_millis(150 * u64::from(chunk_stalls))).await;
             }
-            if cursor <= chunk_end {
-                break;
-            }
+        } else {
+            chunk_stalls = 0;
         }
     }
 
@@ -450,12 +667,14 @@ async fn fetch_upstream_chunk(
         req
     };
 
-    for attempt in 0..2u8 {
-        if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(120)).await;
-        }
-        if is_googlevideo {
-            let sep = if url.contains('?') { '&' } else { '?' };
+    // Prefer YouTube's unthrottled `&range=start-end&rn=N` with transient retries on fresh sockets
+    // before ever falling back to HTTP `Range:` header (which YouTube CDN often throttles).
+    if is_googlevideo {
+        let sep = if url.contains('?') { '&' } else { '?' };
+        for attempt in 0..3u8 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(120 * u64::from(attempt))).await;
+            }
             let ranged_url = format!(
                 "{url}{sep}range={cursor}-{chunk_end}&rn={}",
                 rn + u64::from(attempt)
@@ -463,14 +682,24 @@ async fn fetch_upstream_chunk(
             match apply_ua(http.get(ranged_url)).send().await {
                 Ok(r) if r.status().is_success() => return Some((r, true)),
                 Ok(r) => {
-                    debug!(status = %r.status(), cursor, chunk_end, attempt, "googlevideo &range= failed, falling back to HTTP Range");
+                    let status = r.status();
+                    debug!(status = %status, cursor, chunk_end, attempt, "googlevideo &range= failed");
+                    // Hard HTTP 403/404/410 won't succeed on immediate retry with the same URL
+                    if status.as_u16() == 403 || status.as_u16() == 404 || status.as_u16() == 410 {
+                        break;
+                    }
                 }
                 Err(err) => {
                     warn!(error = %err, cursor, chunk_end, attempt, "Upstream &range= fetch error");
                 }
             }
         }
+    }
 
+    for attempt in 0..2u8 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
         match apply_ua(
             http.get(url)
                 .header("Range", format!("bytes={cursor}-{chunk_end}")),
@@ -555,9 +784,9 @@ mod tests {
         let unknown_url = proxy.register(&dummy_resolved("unk", None));
         assert!(unknown_url.is_some());
 
-        // Registering > 8 entries keeps recent ones instead of wiping all
+        // Registering > 8 entries keeps recent ones instead of wiping all (without network warm-up)
         for i in 0..35 {
-            proxy.register(&dummy_resolved(&format!("t{i}"), Some(1024)));
+            proxy.register_with_warmup(&dummy_resolved(&format!("t{i}"), Some(1024)), false);
         }
         let guard = proxy.state.read().unwrap();
         assert_eq!(guard.map.len(), MAX_REGISTERED_STREAMS);
@@ -645,5 +874,94 @@ mod tests {
             .unwrap();
         assert_eq!(body.len(), payload.len());
         assert_eq!(&body[..], &payload[..]);
+    }
+
+    #[tokio::test]
+    async fn test_range_proxy_chunk0_warmup_fetches_once_and_frees_ram() {
+        let payload: Vec<u8> = (0..(CHUNK_SIZE as usize + 8_192))
+            .map(|i| ((i * 7) % 251) as u8)
+            .collect();
+        let payload_arc = Arc::new(payload.clone());
+        let chunk0_hits = Arc::new(AtomicU64::new(0));
+
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up_port = upstream.local_addr().unwrap().port();
+        let payload_srv = Arc::clone(&payload_arc);
+        let hits_srv = Arc::clone(&chunk0_hits);
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = upstream.accept().await {
+                let data = Arc::clone(&payload_srv);
+                let hits = Arc::clone(&hits_srv);
+                tokio::spawn(async move {
+                    let (rd, mut wr) = sock.split();
+                    let mut br = BufReader::new(rd);
+                    let mut req_line = String::new();
+                    if br.read_line(&mut req_line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    loop {
+                        let mut h = String::new();
+                        let n = br.read_line(&mut h).await.unwrap_or(0);
+                        if n == 0 || h == "\r\n" || h == "\n" {
+                            break;
+                        }
+                    }
+                    let path = req_line.split_whitespace().nth(1).unwrap_or("");
+                    let range_pair = path
+                        .split('?')
+                        .nth(1)
+                        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("range=")))
+                        .and_then(|r| r.split_once('-'));
+                    let (s, e) = if let Some((a, b)) = range_pair {
+                        (
+                            a.parse::<usize>().unwrap_or(0),
+                            b.parse::<usize>().unwrap_or(data.len() - 1),
+                        )
+                    } else {
+                        (0, data.len() - 1)
+                    };
+                    if s == 0 {
+                        hits.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let slice = &data[s..=e.min(data.len() - 1)];
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        slice.len()
+                    );
+                    let _ = wr.write_all(hdr.as_bytes()).await;
+                    let _ = wr.write_all(slice).await;
+                });
+            }
+        });
+
+        let http = reqwest::Client::new();
+        let proxy = RangeProxy::start(http.clone()).await.unwrap();
+        let stream = ResolvedStream {
+            track_id: TrackId::new("warm"),
+            url: format!("http://127.0.0.1:{up_port}/videoplayback?host=googlevideo.com"),
+            itag: 251,
+            bitrate_kbps: 160,
+            mime: String::from("audio/webm"),
+            source: ExtractSource::RustyPipeL1(String::from("AndroidVr")),
+            expires_at_utc: 1_900_000_000,
+            user_agent: None,
+            content_length: Some(payload.len() as u64),
+        };
+        let local_url = proxy.register_with_warmup(&stream, true).unwrap();
+        let body = http
+            .get(local_url)
+            .send()
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        assert_eq!(body.len(), payload.len());
+        assert_eq!(&body[..], &payload[..]);
+        // Chunk 0 was fetched ONCE by warm-up and streamed straight to the client without re-fetching!
+        assert_eq!(chunk0_hits.load(Ordering::Relaxed), 1);
+        // Chunk-0 RAM buffer was released once consumed
+        let reg = proxy.state.read().unwrap();
+        assert!(reg.map["warm-251"].chunk0.lock().unwrap().is_none());
     }
 }

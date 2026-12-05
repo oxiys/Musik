@@ -175,4 +175,59 @@ mod smoke_tests {
             "Expected at least 7/10 smoke tracks to succeed"
         );
     }
+
+    #[tokio::test]
+    async fn smoke_download_prefer_mp4_via_proxy() {
+        let client = make_client();
+        let proxy = RangeProxy::start(client.http_client().clone())
+            .await
+            .unwrap();
+        let tracks = [
+            ("rwNFmGQ-fE8", "Or Sum"),
+            ("3S8ppIHWDew", "LEGGENDA"),
+            ("FGBhQbmPwH8", "One More Time"),
+            ("5NV6Rdv1a3I", "Get Lucky"),
+            ("JGwWNGJdvx8", "Shape of You"),
+        ];
+        for (id, name) in tracks {
+            let t0 = Instant::now();
+            let outcome = client
+                .resolve_stream_with_options(&TrackId::new(id), AudioQuality::High, false, true)
+                .await
+                .unwrap_or_else(|e| panic!("resolve_stream failed for {name} ({id}): {e}"));
+            let resolve_ms = t0.elapsed().as_millis();
+            let local = proxy
+                .register_with_warmup(&outcome.stream, false)
+                .expect("RangeProxy register failed");
+            let t_dl = Instant::now();
+            let resp = client
+                .http_client()
+                .get(&local)
+                .send()
+                .await
+                .unwrap_or_else(|e| panic!("proxy GET failed for {name}: {e}"));
+            let status = resp.status();
+            let hdr_len = resp.content_length();
+            let bytes = resp
+                .bytes()
+                .await
+                .unwrap_or_else(|e| panic!("proxy read body failed for {name}: {e}"));
+            let dl_ms = t_dl.elapsed().as_millis();
+            println!(
+                "{name:15} ({id}) | resolve={resolve_ms:4}ms dl={dl_ms:4}ms | {:?} itag={} | st={status} | clen={hdr_len:?} read={}",
+                outcome.stream.source,
+                outcome.stream.itag,
+                bytes.len()
+            );
+            assert!(status.is_success(), "Expected 2xx for {name}, got {status}");
+            if let Some(expected) = hdr_len {
+                assert_eq!(
+                    bytes.len() as u64,
+                    expected,
+                    "Truncated download for {name}: got {} of {expected}",
+                    bytes.len()
+                );
+            }
+        }
+    }
 }

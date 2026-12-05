@@ -48,7 +48,20 @@ enum InternalMsg {
     },
     HomeLoaded(Result<Vec<glassmusic_core::Shelf>, String>),
     ExploreLoaded(Result<Vec<glassmusic_core::Shelf>, String>),
-    SearchLoaded(Result<glassmusic_core::SearchResults, String>),
+    SearchLoaded {
+        generation: u64,
+        is_live: bool,
+        result: Result<glassmusic_core::SearchResults, String>,
+    },
+    SearchSuggestionsLoaded {
+        generation: u64,
+        suggestions: glassmusic_core::SearchSuggestions,
+    },
+    LiveSearchDebounced {
+        generation: u64,
+        query: String,
+        filter: SearchFilter,
+    },
     AlbumLoaded(Result<(glassmusic_core::AlbumDetail, bool), String>),
     ArtistLoaded(Result<glassmusic_core::ArtistDetail, String>),
     PlaylistLoaded(Result<(glassmusic_core::PlaylistDetail, bool), String>),
@@ -111,6 +124,14 @@ pub struct AppController {
 
     nav_history: Vec<PageRef>,
     nav_index: usize,
+    search_generation: u64,
+    suggestions_generation: u64,
+    live_debounce_generation: u64,
+    suggestions_task: Option<tokio::task::JoinHandle<()>>,
+    live_search_task: Option<tokio::task::JoinHandle<()>>,
+    active_search_task: Option<tokio::task::JoinHandle<()>>,
+    last_search_query: String,
+    last_search_filter: SearchFilter,
     home_loaded: bool,
     explore_loaded: bool,
     mini_visible: bool,
@@ -219,6 +240,14 @@ impl AppController {
             pending_ytdlp_track: None,
             nav_history: vec![PageRef::Home],
             nav_index: 0,
+            search_generation: 0,
+            suggestions_generation: 0,
+            live_debounce_generation: 0,
+            suggestions_task: None,
+            live_search_task: None,
+            active_search_task: None,
+            last_search_query: String::new(),
+            last_search_filter: SearchFilter::All,
             home_loaded: false,
             explore_loaded: false,
             mini_visible: false,
@@ -605,22 +634,82 @@ impl AppController {
                     self.navigate_to(page, false).await;
                 }
             }
+            Command::OpenSearch => {
+                let query = self.last_search_query.clone();
+                let filter = self.last_search_filter;
+                self.ensure_search_page_active(query, filter);
+                self.refresh_search_idle_lists().await;
+            }
             Command::Search { query, filter } => {
+                self.cancel_search_debounces();
+                self.cancel_active_search();
                 let trimmed = query.trim().to_owned();
-                self.navigate_to(
-                    PageRef::Search {
-                        query: trimmed.clone(),
-                        filter,
-                    },
-                    true,
-                )
-                .await;
-                if !trimmed.is_empty() {
+                self.last_search_query = trimmed.clone();
+                self.last_search_filter = filter;
+                if trimmed.is_empty() {
+                    self.ensure_search_page_active(String::new(), filter);
+                    (self.emit)(UiPatch::SearchLoading(false));
+                    self.refresh_search_idle_lists().await;
+                } else {
+                    self.navigate_to(
+                        PageRef::Search {
+                            query: trimmed.clone(),
+                            filter,
+                        },
+                        true,
+                    )
+                    .await;
                     let _ = self.store.add_search_history(trimmed.clone()).await;
                     if let Ok(hist) = self.store.list_search_history(12).await {
                         (self.emit)(UiPatch::SearchHistory(hist));
                     }
-                    self.fetch_search(trimmed, filter);
+                    self.fetch_search(trimmed, filter, false);
+                }
+            }
+            Command::SearchQueryEdited { query, filter } => {
+                self.cancel_search_debounces();
+                let trimmed = query.trim().to_owned();
+                self.last_search_query = trimmed.clone();
+                self.last_search_filter = filter;
+                self.ensure_search_page_active(trimmed.clone(), filter);
+
+                if trimmed.is_empty() {
+                    self.cancel_active_search();
+                    (self.emit)(UiPatch::SearchLoading(false));
+                    self.refresh_search_idle_lists().await;
+                    return;
+                }
+
+                // 120ms debounced YouTube Music autocomplete suggestions (matches Android MusikViewModel)
+                let sug_gen = self.suggestions_generation;
+                let yt_sug = self.yt.clone();
+                let tx_sug = self.int_tx.clone();
+                let sug_q = trimmed.clone();
+                self.suggestions_task = Some(tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    if let Ok(suggestions) = yt_sug.search_suggestions(&sug_q).await {
+                        let _ = tx_sug.send(InternalMsg::SearchSuggestionsLoaded {
+                            generation: sug_gen,
+                            suggestions,
+                        });
+                    }
+                }));
+
+                // 260ms debounced live full search ONLY when >= 2 chars (matches Android MusikViewModel)
+                if trimmed.chars().count() >= 2 {
+                    let deb_gen = self.live_debounce_generation;
+                    let tx_live = self.int_tx.clone();
+                    self.live_search_task = Some(tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(260)).await;
+                        let _ = tx_live.send(InternalMsg::LiveSearchDebounced {
+                            generation: deb_gen,
+                            query: trimmed,
+                            filter,
+                        });
+                    }));
+                } else {
+                    self.cancel_active_search();
+                    (self.emit)(UiPatch::SearchLoading(false));
                 }
             }
             Command::RemoveSearchHistoryItem(query) => {
@@ -632,6 +721,12 @@ impl AppController {
             Command::ClearSearchHistory => {
                 let _ = self.store.clear_search_history().await;
                 (self.emit)(UiPatch::SearchHistory(Vec::new()));
+            }
+            Command::RemoveRecentTrack(track_id) => {
+                let _ = self.store.remove_recent_track(track_id).await;
+                if let Ok(recent) = self.store.list_recent(80).await {
+                    (self.emit)(UiPatch::RecentLoaded(recent));
+                }
             }
             Command::LoadPlaylistContinuation(ctoken) => {
                 let current_pl_id = match self.nav_history.get(self.nav_index) {
@@ -1174,10 +1269,11 @@ impl AppController {
                             source: stream.source.clone(),
                         })));
 
-                        // Route through RangeProxy when content_length is known (guarantees HTTP 206 chunked streaming + seeking)
+                        // Route through RangeProxy with Chunk-0 warm-up so libmpv receives the
+                        // first 512 KiB immediately while guaranteeing HTTP 206 seeking.
                         let play_url = self
                             .proxy
-                            .register(&stream)
+                            .register_with_warmup(&stream, true)
                             .unwrap_or_else(|| stream.url.clone());
 
                         if let Some(ref mpv) = self.player {
@@ -1281,7 +1377,37 @@ impl AppController {
                 self.explore_loaded = res.is_ok();
                 (self.emit)(UiPatch::ExploreLoaded(res));
             }
-            InternalMsg::SearchLoaded(res) => (self.emit)(UiPatch::SearchLoaded(res)),
+            InternalMsg::SearchLoaded {
+                generation,
+                is_live,
+                result,
+            } => {
+                if generation == self.search_generation {
+                    self.active_search_task = None;
+                    (self.emit)(UiPatch::SearchLoaded { result, is_live });
+                }
+            }
+            InternalMsg::SearchSuggestionsLoaded {
+                generation,
+                suggestions,
+            } => {
+                if generation == self.suggestions_generation {
+                    self.suggestions_task = None;
+                    (self.emit)(UiPatch::SearchSuggestionsLoaded(suggestions));
+                }
+            }
+            InternalMsg::LiveSearchDebounced {
+                generation,
+                query,
+                filter,
+            } => {
+                if generation == self.live_debounce_generation {
+                    self.live_search_task = None;
+                    self.ensure_search_page_active(query.clone(), filter);
+                    (self.emit)(UiPatch::SearchLoading(true));
+                    self.fetch_search(query, filter, true);
+                }
+            }
             InternalMsg::AlbumLoaded(res) => (self.emit)(UiPatch::AlbumLoaded(res)),
             InternalMsg::ArtistLoaded(res) => (self.emit)(UiPatch::ArtistLoaded(res)),
             InternalMsg::PlaylistLoaded(res) => (self.emit)(UiPatch::PlaylistLoaded(res)),
@@ -1383,6 +1509,7 @@ impl AppController {
         self.persist_queue().await;
 
         // Check stream_cache first (10-min safety margin)
+        let is_retry = self.retried_error_track_id.as_ref() == Some(&track.id);
         let store = self.store.clone();
         let yt = self.yt.clone();
         let quality = self.settings.audio_quality;
@@ -1390,13 +1517,23 @@ impl AppController {
         let tx = self.int_tx.clone();
 
         tokio::spawn(async move {
-            let result = if let Ok(Some(cached)) = store.get_cached_stream(track.id.clone()).await {
+            let cached_ok = if !is_retry
+                && let Ok(Some(cached)) = store.get_cached_stream(track.id.clone()).await
+            {
+                let adaptive_blocked =
+                    yt.is_adaptive_po_backed_off() && !cached.mime.contains("(demux)");
+                (!adaptive_blocked).then_some(cached)
+            } else {
+                None
+            };
+            let result = if let Some(cached) = cached_ok {
                 Ok(glassmusic_yt::ExtractionOutcome {
                     stream: cached,
                     failures: Vec::new(),
                 })
             } else {
-                yt.resolve_stream(&track.id, quality, allow_ytdlp).await
+                yt.resolve_stream_with_mode(&track.id, quality, allow_ytdlp, false, is_retry)
+                    .await
             };
             let _ = tx.send(InternalMsg::StreamResolved {
                 generation: play_gen,
@@ -1670,24 +1807,27 @@ impl AppController {
 
         let store = self.store.clone();
         let yt = self.yt.clone();
+        let proxy = self.proxy.clone();
         let quality = self.settings.audio_quality;
         let allow_ytdlp = self.settings.ytdlp_confirmed || self.paths.yt_dlp_path().exists();
         tokio::spawn(async move {
-            if store
+            let cached_ok = store
                 .get_cached_stream(next_track.id.clone())
                 .await
                 .ok()
                 .flatten()
-                .is_some()
-            {
+                .filter(|c| !(yt.is_adaptive_po_backed_off() && !c.mime.contains("(demux)")));
+            if let Some(cached) = cached_ok {
+                let _ = proxy.register_with_warmup(&cached, true);
                 return;
             }
             if let Ok(outcome) = yt
                 .resolve_stream(&next_track.id, quality, allow_ytdlp)
                 .await
             {
+                let _ = proxy.register_with_warmup(&outcome.stream, true);
                 let _ = store.put_cached_stream(outcome.stream).await;
-                debug!(track = %next_track.id, "Prefetched next track URL into stream_cache");
+                debug!(track = %next_track.id, "Prefetched next track URL + Chunk-0 warm-up");
             }
         });
     }
@@ -1742,6 +1882,10 @@ impl AppController {
     }
 
     async fn navigate_to(&mut self, page: PageRef, push_history: bool) {
+        if !matches!(page, PageRef::Search { .. }) {
+            self.cancel_search_debounces();
+            self.cancel_active_search();
+        }
         if push_history && self.nav_history.get(self.nav_index) != Some(&page) {
             self.nav_history.truncate(self.nav_index + 1);
             self.nav_history.push(page.clone());
@@ -1791,10 +1935,16 @@ impl AppController {
             PageRef::Settings => {
                 self.emit_storage_stats();
             }
-            PageRef::Search { query, filter } if !push_history && !query.is_empty() => {
-                self.fetch_search(query, filter);
+            PageRef::Search { query, filter } => {
+                self.last_search_query = query.clone();
+                self.last_search_filter = filter;
+                if query.is_empty() {
+                    self.refresh_search_idle_lists().await;
+                } else if !push_history {
+                    self.fetch_search(query, filter, false);
+                }
             }
-            PageRef::Search { .. } | PageRef::NowPlaying => {}
+            PageRef::NowPlaying => {}
         }
     }
 
@@ -1842,7 +1992,7 @@ impl AppController {
                 }
             }
             PageRef::Search { query, filter } if was_trimmed && !query.is_empty() => {
-                self.fetch_search(query, filter);
+                self.fetch_search(query, filter, false);
             }
             PageRef::Liked if was_trimmed => {
                 if let Ok(liked) = self.store.list_liked().await {
@@ -1879,13 +2029,64 @@ impl AppController {
         });
     }
 
-    fn fetch_search(&self, query: String, filter: SearchFilter) {
+    fn cancel_search_debounces(&mut self) {
+        self.suggestions_generation = self.suggestions_generation.wrapping_add(1);
+        self.live_debounce_generation = self.live_debounce_generation.wrapping_add(1);
+        if let Some(handle) = self.suggestions_task.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.live_search_task.take() {
+            handle.abort();
+        }
+    }
+
+    fn cancel_active_search(&mut self) {
+        self.search_generation = self.search_generation.wrapping_add(1);
+        if let Some(handle) = self.active_search_task.take() {
+            handle.abort();
+        }
+    }
+
+    fn ensure_search_page_active(&mut self, query: String, filter: SearchFilter) {
+        let page = PageRef::Search { query, filter };
+        if matches!(
+            self.nav_history.get(self.nav_index),
+            Some(PageRef::Search { .. })
+        ) {
+            self.nav_history[self.nav_index] = page;
+        } else {
+            self.nav_history.truncate(self.nav_index + 1);
+            self.nav_history.push(page);
+            self.nav_index = self.nav_history.len() - 1;
+            (self.emit)(UiPatch::SearchPageActivated {
+                can_back: self.nav_index > 0,
+                can_forward: false,
+            });
+        }
+    }
+
+    async fn refresh_search_idle_lists(&self) {
+        if let Ok(hist) = self.store.list_search_history(12).await {
+            (self.emit)(UiPatch::SearchHistory(hist));
+        }
+        if let Ok(recent) = self.store.list_recent(80).await {
+            (self.emit)(UiPatch::RecentLoaded(recent));
+        }
+    }
+
+    fn fetch_search(&mut self, query: String, filter: SearchFilter, is_live: bool) {
+        self.cancel_active_search();
+        let generation = self.search_generation;
         let yt = self.yt.clone();
         let tx = self.int_tx.clone();
-        tokio::spawn(async move {
+        self.active_search_task = Some(tokio::spawn(async move {
             let res = yt.search(&query, filter).await.map_err(|e| e.to_string());
-            let _ = tx.send(InternalMsg::SearchLoaded(res));
-        });
+            let _ = tx.send(InternalMsg::SearchLoaded {
+                generation,
+                is_live,
+                result: res,
+            });
+        }));
     }
 
     fn fetch_album(&self, id: String) {

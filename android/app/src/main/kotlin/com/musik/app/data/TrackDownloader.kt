@@ -11,6 +11,7 @@ import android.util.Log
 import com.musik.app.core.MusikNative
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -185,6 +186,7 @@ class TrackDownloader(
             dataSaver = dataSaver,
             bypassCache = bypassCache,
             preferMp4 = true,
+            warmChunk0 = false,
         ).getOrThrow()
 
         val cleanMime = stream.mime
@@ -205,18 +207,14 @@ class TrackDownloader(
             .ifBlank { track.id }
         val fileName = "$safeBase.$ext"
 
-        val req = Request.Builder().url(stream.playUrl).build()
-        val saved = httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("HTTP ${resp.code}")
+        val treeRaw = settingsStore.state.value.downloadTreeUri
+        val saved = if (!treeRaw.isNullOrBlank()) {
+            writeToSafTree(Uri.parse(treeRaw), fileName, cleanMime) { out ->
+                downloadResumable(track, stream, dataSaver, out)
             }
-            val body = resp.body ?: throw IOException("Empty stream body")
-            val expectedLen = body.contentLength()
-            val treeRaw = settingsStore.state.value.downloadTreeUri
-            if (!treeRaw.isNullOrBlank()) {
-                writeToSafTree(Uri.parse(treeRaw), fileName, cleanMime, body.byteStream(), expectedLen)
-            } else {
-                writeToDefaultMusicDir(fileName, cleanMime, body.byteStream(), expectedLen)
+        } else {
+            writeToDefaultMusicDir(fileName, cleanMime) { out ->
+                downloadResumable(track, stream, dataSaver, out)
             }
         }
 
@@ -227,6 +225,117 @@ class TrackDownloader(
             sizeBytes = saved.second,
             downloadedAtMs = System.currentTimeMillis(),
         )
+    }
+
+    /**
+     * Streams a track into `out` with seamless HTTP `Range: bytes=<offset>-` resumption so
+     * transient YouTube CDN resets (`ProtocolException: unexpected end of stream`) continue
+     * from the exact byte offset instead of aborting or redownloading from byte 0.
+     */
+    private suspend fun downloadResumable(
+        track: Track,
+        initialStream: ResolvedStreamInfo,
+        dataSaver: Boolean,
+        out: java.io.OutputStream,
+    ): Long {
+        var stream = initialStream
+        var downloaded = 0L
+        var expectedTotal = -1L
+        var consecutiveNoProgress = 0
+        var totalRetries = 0
+        val maxRetries = 6
+        val buf = ByteArray(16 * 1024)
+
+        while (true) {
+            val reqBuilder = Request.Builder().url(stream.playUrl)
+            if (downloaded > 0L) {
+                reqBuilder.header("Range", "bytes=$downloaded-")
+            }
+            val beforeOffset = downloaded
+            var retryErr: Throwable? = null
+            try {
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IOException("HTTP ${resp.code}")
+                    }
+                    val body = resp.body ?: throw IOException("Empty stream body")
+                    val bodyLen = body.contentLength()
+                    val input = body.byteStream()
+
+                    if (downloaded == 0L) {
+                        if (bodyLen > 0L) expectedTotal = bodyLen
+                    } else if (resp.code == 206) {
+                        if (expectedTotal <= 0L) {
+                            val cr = resp.header("Content-Range")
+                            val parsedTotal = cr?.substringAfterLast('/')?.toLongOrNull()
+                            if (parsedTotal != null && parsedTotal > 0L) {
+                                expectedTotal = parsedTotal
+                            } else if (bodyLen > 0L) {
+                                expectedTotal = downloaded + bodyLen
+                            }
+                        }
+                    } else if (resp.code == 200) {
+                        // Upstream ignored Range header and restarted from byte 0: skip prefix safely
+                        if (expectedTotal <= 0L && bodyLen > 0L) expectedTotal = bodyLen
+                        var toSkip = downloaded
+                        while (toSkip > 0L) {
+                            val n = input.read(buf, 0, minOf(buf.size.toLong(), toSkip).toInt())
+                            if (n <= 0) throw IOException("Unexpected EOF skipping resume prefix")
+                            toSkip -= n
+                        }
+                    }
+
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        out.write(buf, 0, read)
+                        downloaded += read
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (io: IOException) {
+                retryErr = io
+                Log.w(TAG, "Download interrupted at $downloaded/$expectedTotal for ${track.id}: ${io.message}")
+            }
+
+            if (retryErr == null && downloaded > 0L && (expectedTotal <= 0L || downloaded >= expectedTotal)) {
+                out.flush()
+                return downloaded
+            }
+
+            if (downloaded > beforeOffset) {
+                consecutiveNoProgress = 0
+            } else {
+                consecutiveNoProgress++
+            }
+            totalRetries++
+            if (totalRetries > maxRetries) {
+                throw retryErr ?: IOException("Incomplete download ($downloaded / $expectedTotal bytes)")
+            }
+
+            val isProxyUpstreamFail = retryErr?.message?.contains("HTTP 502") == true
+            delay(if (consecutiveNoProgress >= 2 || isProxyUpstreamFail) 350L else 180L)
+
+            if (consecutiveNoProgress >= 2 || isProxyUpstreamFail) {
+                MusikNative.resetNetworkIfReady()
+                val refreshed = repo.resolveStream(
+                    trackId = track.id,
+                    dataSaver = dataSaver,
+                    bypassCache = true,
+                    preferMp4 = true,
+                    warmChunk0 = false,
+                ).getOrNull()
+                if (refreshed != null) {
+                    if (downloaded > 0L && refreshed.itag != stream.itag) {
+                        // Container/codec changed (e.g. M4A -> WebM): abort so outer retry recreates file cleanly
+                        throw retryErr ?: IOException("Format changed on resume (${stream.itag} -> ${refreshed.itag})")
+                    }
+                    stream = refreshed
+                    consecutiveNoProgress = 0
+                }
+            }
+        }
     }
 
     suspend fun removeDownload(trackId: String): Boolean = withContext(Dispatchers.IO) {
@@ -254,34 +363,11 @@ class TrackDownloader(
         true
     }
 
-    private fun copyAndVerify(
-        input: java.io.InputStream,
-        out: java.io.OutputStream,
-        expectedLen: Long,
-    ): Long {
-        var total = 0L
-        val buf = ByteArray(16 * 1024)
-        while (true) {
-            val read = input.read(buf)
-            if (read <= 0) break
-            out.write(buf, 0, read)
-            total += read
-        }
-        if (total <= 0L) {
-            throw IOException("Empty download (0 bytes)")
-        }
-        if (expectedLen > 0L && total < expectedLen) {
-            throw IOException("Incomplete download ($total / $expectedLen bytes)")
-        }
-        return total
-    }
-
-    private fun writeToSafTree(
+    private suspend fun writeToSafTree(
         treeUri: Uri,
         fileName: String,
         mime: String,
-        input: java.io.InputStream,
-        expectedLen: Long,
+        writer: suspend (java.io.OutputStream) -> Long,
     ): Pair<String, Long> {
         val resolver = appContext.contentResolver
         val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -290,7 +376,7 @@ class TrackDownloader(
             ?: error("Cannot create file in selected folder")
         val total = try {
             resolver.openOutputStream(docUri)?.use { out ->
-                copyAndVerify(input, out, expectedLen)
+                writer(out)
             } ?: error("Cannot open output stream")
         } catch (err: Throwable) {
             runCatching { DocumentsContract.deleteDocument(resolver, docUri) }
@@ -299,11 +385,10 @@ class TrackDownloader(
         return docUri.toString() to total
     }
 
-    private fun writeToDefaultMusicDir(
+    private suspend fun writeToDefaultMusicDir(
         fileName: String,
         mime: String,
-        input: java.io.InputStream,
-        expectedLen: Long,
+        writer: suspend (java.io.OutputStream) -> Long,
     ): Pair<String, Long> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = appContext.contentResolver
@@ -345,7 +430,7 @@ class TrackDownloader(
             if (itemUri != null) {
                 val total = try {
                     val bytes = resolver.openOutputStream(itemUri)?.use { out ->
-                        copyAndVerify(input, out, expectedLen)
+                        writer(out)
                     } ?: error("Cannot open MediaStore output stream")
                     val ready = ContentValues().apply {
                         put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -368,7 +453,7 @@ class TrackDownloader(
         val outFile = File(dir, fileName)
         val total = try {
             outFile.outputStream().use { out ->
-                copyAndVerify(input, out, expectedLen)
+                writer(out)
             }
         } catch (err: Throwable) {
             runCatching { outFile.delete() }

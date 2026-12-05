@@ -278,6 +278,9 @@ impl UiBridge {
                 if !matches!(page, PageRef::NowPlaying) {
                     ui.set_focus_mode(false);
                 }
+                if !matches!(page, PageRef::Search { .. }) {
+                    app.invoke_unfocus_search();
+                }
                 if !matches!(page, PageRef::Artist(_)) {
                     self.evict_artist_ui(&ui);
                 }
@@ -297,11 +300,17 @@ impl UiBridge {
                     }
                     PageRef::Search { query, filter } => {
                         ui.set_active_page("search".into());
-                        ui.set_search_query(query.as_str().into());
+                        self.reset_library_filter(&ui);
+                        if ui.get_search_query().as_str() != query.as_str() {
+                            ui.set_search_query(query.as_str().into());
+                        }
                         ui.set_search_filter(filter_to_int(filter));
-                        if !query.is_empty() {
+                        if query.is_empty() {
+                            self.clear_search_preview(&ui);
+                        } else {
                             ui.set_search_loading(true);
                             ui.set_search_error("".into());
+                            ui.set_search_empty_results(false);
                         }
                     }
                     PageRef::Album(id) => {
@@ -349,6 +358,27 @@ impl UiBridge {
                     PageRef::Settings => ui.set_active_page("settings".into()),
                 }
             }
+            UiPatch::SearchPageActivated {
+                can_back,
+                can_forward,
+            } => {
+                self.page_generation = self.page_generation.wrapping_add(1);
+                let ui = app.global::<AppUi>();
+                ui.set_can_back(can_back);
+                ui.set_can_forward(can_forward);
+                ui.set_focus_mode(false);
+                self.evict_artist_ui(&ui);
+                self.evict_detail_ui(&ui);
+                ui.set_active_page("search".into());
+                self.reset_library_filter(&ui);
+            }
+            UiPatch::SearchLoading(loading) => {
+                let ui = app.global::<AppUi>();
+                ui.set_search_loading(loading);
+                if loading {
+                    ui.set_search_error("".into());
+                }
+            }
             UiPatch::HomeLoaded(res) => {
                 let ui = app.global::<AppUi>();
                 ui.set_home_loading(false);
@@ -376,149 +406,54 @@ impl UiBridge {
                     Err(err) => ui.set_explore_error(err.into()),
                 }
             }
-            UiPatch::SearchLoaded(res) => {
+            UiPatch::SearchLoaded { result, is_live } => {
                 let ui = app.global::<AppUi>();
-                ui.set_search_loading(false);
-                match res {
+                let current_q = ui.get_search_query().to_string();
+                match result {
                     Ok(sr) => {
-                        ui.set_search_error("".into());
-                        self.search_tracks = sr.tracks.clone();
-
-                        // Top Result card for "Tutti" view (prefer explicit top_result, else first artist or first track)
-                        let top_card: Option<(CardItem, String)> = sr
-                            .top_result
-                            .as_ref()
-                            .map(|item| match item {
-                                ShelfItem::Track(t) => {
-                                    self.insert_home_track(t.clone());
-                                    (
-                                        CardItem {
-                                            id: t.id.as_str().into(),
-                                            kind: "track".into(),
-                                            title: t.title.as_str().into(),
-                                            subtitle: t.artist_display().into(),
-                                            thumb_url: t.thumb.as_str().into(),
-                                            cover: Image::default(),
-                                        },
-                                        t.thumb.clone(),
-                                    )
-                                }
-                                ShelfItem::Album(a) => (album_card_to_ui(a), a.thumb.clone()),
-                                ShelfItem::Playlist(p) => (playlist_card_to_ui(p), p.thumb.clone()),
-                                ShelfItem::Artist(ar) => (artist_card_to_ui(ar), ar.thumb.clone()),
-                            })
-                            .or_else(|| {
-                                sr.artists
-                                    .first()
-                                    .map(|ar| (artist_card_to_ui(ar), ar.thumb.clone()))
-                            })
-                            .or_else(|| {
-                                sr.tracks.first().map(|t| {
-                                    self.insert_home_track(t.clone());
-                                    (
-                                        CardItem {
-                                            id: t.id.as_str().into(),
-                                            kind: "track".into(),
-                                            title: t.title.as_str().into(),
-                                            subtitle: t.artist_display().into(),
-                                            thumb_url: t.thumb.as_str().into(),
-                                            cover: Image::default(),
-                                        },
-                                        t.thumb.clone(),
-                                    )
-                                })
-                            });
-                        if let Some((card, thumb_url)) = top_card {
-                            let expected_id = card.id.to_string();
-                            ui.set_search_top_result(card);
-                            ui.set_search_has_top_result(true);
-                            if !thumb_url.is_empty() {
-                                let images = self.images.clone();
-                                let app_w = self.app.clone();
-                                let gen_ref = Arc::clone(&self.thumb_gen);
-                                let expected_gen = gen_ref.load(Ordering::Relaxed);
-                                self.rt.spawn(async move {
-                                    if let Some(img) = images.load(&thumb_url, CARD_THUMB_PX).await
-                                    {
-                                        if gen_ref.load(Ordering::Relaxed) != expected_gen {
-                                            return;
-                                        }
-                                        let _ = slint::invoke_from_event_loop(move || {
-                                            if gen_ref.load(Ordering::Relaxed) != expected_gen {
-                                                return;
-                                            }
-                                            if let Some(a) = app_w.upgrade() {
-                                                let ui = a.global::<AppUi>();
-                                                let mut cur = ui.get_search_top_result();
-                                                if cur.id.as_str() == expected_id {
-                                                    cur.cover = rgba_to_slint_image(
-                                                        img.width, img.height, &img.rgba,
-                                                    );
-                                                    ui.set_search_top_result(cur);
-                                                }
-                                            }
-                                        });
-                                    }
-                                });
-                            }
-                        } else {
-                            ui.set_search_has_top_result(false);
+                        if is_live && current_q.trim() != sr.query.trim() {
+                            return;
                         }
-
-                        let cur_id = self.current_track.as_ref().map(|t| t.id.as_str());
-                        let rows: Vec<TrackRow> = sr
-                            .tracks
-                            .iter()
-                            .map(|t| track_to_row(t, cur_id, &self.liked_set))
-                            .collect();
-                        self.search_tracks_model.set_vec(rows);
-                        self.spawn_list_thumbs(
-                            TrackListTarget::Search,
-                            &sr.tracks,
-                            0,
-                            LIST_THUMB_PX,
-                        );
-
-                        let albums_m = Rc::new(VecModel::from(
-                            sr.albums.iter().map(album_card_to_ui).collect::<Vec<_>>(),
-                        ));
-                        ui.set_search_albums(ModelRc::from(albums_m));
-                        self.spawn_card_thumbs(
-                            CardListTarget::SearchAlbums,
-                            sr.albums.iter().map(|a| a.thumb.clone()).collect(),
-                        );
-
-                        let artists_m = Rc::new(VecModel::from(
-                            sr.artists.iter().map(artist_card_to_ui).collect::<Vec<_>>(),
-                        ));
-                        ui.set_search_artists(ModelRc::from(artists_m));
-                        self.spawn_card_thumbs(
-                            CardListTarget::SearchArtists,
-                            sr.artists.iter().map(|a| a.thumb.clone()).collect(),
-                        );
-
-                        let playlists_m = Rc::new(VecModel::from(
-                            sr.playlists
-                                .iter()
-                                .map(playlist_card_to_ui)
-                                .collect::<Vec<_>>(),
-                        ));
-                        ui.set_search_playlists(ModelRc::from(playlists_m));
-                        self.spawn_card_thumbs(
-                            CardListTarget::SearchPlaylists,
-                            sr.playlists.iter().map(|p| p.thumb.clone()).collect(),
-                        );
+                        ui.set_search_loading(false);
+                        ui.set_search_error("".into());
+                        self.search_results = Some(sr);
+                        self.render_search_results(&ui);
                     }
                     Err(err) => {
-                        ui.set_search_has_top_result(false);
+                        if is_live && current_q.trim().is_empty() {
+                            return;
+                        }
+                        ui.set_search_loading(false);
+                        if self.search_results.is_none() {
+                            ui.set_search_has_top_result(false);
+                        }
                         ui.set_search_error(err.into());
                     }
                 }
             }
+            UiPatch::SearchSuggestionsLoaded(sug) => {
+                let ui = app.global::<AppUi>();
+                let current_q = ui.get_search_query().to_string();
+                if current_q.trim() != sug.query.trim() {
+                    return;
+                }
+                self.search_suggestions = sug.terms;
+                self.search_suggestion_items = sug.items;
+                self.sync_search_suggestion_chips(&ui, &current_q);
+
+                // While full search results have not loaded yet, render instant top-result & track
+                // previews returned directly by YouTube Music's suggestion endpoint (exact Android parity).
+                if self.search_results.is_none() {
+                    self.render_search_results(&ui);
+                }
+            }
             UiPatch::SearchHistory(items) => {
+                self.search_history_cache = items.clone();
                 let vec: Vec<SharedString> = items.into_iter().map(Into::into).collect();
-                app.global::<AppUi>()
-                    .set_search_history(ModelRc::from(Rc::new(VecModel::from(vec))));
+                let ui = app.global::<AppUi>();
+                ui.set_search_history(ModelRc::from(Rc::new(VecModel::from(vec))));
+                let current_q = ui.get_search_query().to_string();
+                self.recompute_search_inline_suffix(&ui, &current_q);
             }
             UiPatch::AlbumLoaded(res) => {
                 let ui = app.global::<AppUi>();
@@ -738,10 +673,12 @@ impl UiBridge {
             }
             UiPatch::RecentLoaded(tracks) => {
                 self.recent_tracks = tracks;
-                app.global::<AppUi>()
-                    .set_recent_meta(format_total_duration(&self.recent_tracks).into());
+                let ui = app.global::<AppUi>();
+                ui.set_recent_meta(format_total_duration(&self.recent_tracks).into());
                 self.rebuild_filtered_recent();
                 self.rebuild_home_quick_items();
+                let current_q = ui.get_search_query().to_string();
+                self.recompute_search_inline_suffix(&ui, &current_q);
             }
             UiPatch::LocalPlaylists(pls) => {
                 let rows: Vec<PlaylistSummary> = pls
@@ -1704,6 +1641,225 @@ impl UiBridge {
         self.detail_sort = 0;
         ui.set_detail_filter("".into());
         ui.set_detail_sort(0);
+    }
+
+    pub(super) fn clear_search_preview(&mut self, ui: &AppUi<'_>) {
+        self.search_results = None;
+        self.search_suggestions.clear();
+        self.search_suggestion_items.clear();
+        self.search_tracks.clear();
+        self.search_tracks_model.set_vec(Vec::new());
+        ui.set_search_loading(false);
+        ui.set_search_error("".into());
+        ui.set_search_inline_suffix("".into());
+        ui.set_search_has_top_result(false);
+        ui.set_search_has_results(false);
+        ui.set_search_empty_results(false);
+        ui.set_search_suggestions(ModelRc::from(Rc::new(VecModel::<SharedString>::default())));
+        ui.set_search_albums(ModelRc::from(Rc::new(VecModel::<CardItem>::default())));
+        ui.set_search_artists(ModelRc::from(Rc::new(VecModel::<CardItem>::default())));
+        ui.set_search_playlists(ModelRc::from(Rc::new(VecModel::<CardItem>::default())));
+    }
+
+    pub(super) fn sync_search_suggestion_chips(&self, ui: &AppUi<'_>, query: &str) {
+        let trimmed = query.trim();
+        let filtered_terms: Vec<SharedString> = self
+            .search_suggestions
+            .iter()
+            .filter(|t| !t.trim().is_empty() && !t.trim().eq_ignore_ascii_case(trimmed))
+            .take(8)
+            .map(|t| t.as_str().into())
+            .collect();
+        ui.set_search_suggestions(ModelRc::from(Rc::new(VecModel::from(filtered_terms))));
+        self.recompute_search_inline_suffix(ui, query);
+    }
+
+    fn set_search_top_card(&mut self, ui: &AppUi<'_>, item: Option<&ShelfItem>) -> bool {
+        let Some(item) = item else {
+            ui.set_search_has_top_result(false);
+            return false;
+        };
+        let (card, thumb_url) = match item {
+            ShelfItem::Track(t) => {
+                self.insert_home_track(t.clone());
+                (
+                    CardItem {
+                        id: t.id.as_str().into(),
+                        kind: "track".into(),
+                        title: t.title.as_str().into(),
+                        subtitle: t.artist_display().into(),
+                        thumb_url: t.thumb.as_str().into(),
+                        cover: Image::default(),
+                    },
+                    t.thumb.clone(),
+                )
+            }
+            ShelfItem::Album(a) => (album_card_to_ui(a), a.thumb.clone()),
+            ShelfItem::Playlist(p) => (playlist_card_to_ui(p), p.thumb.clone()),
+            ShelfItem::Artist(ar) => (artist_card_to_ui(ar), ar.thumb.clone()),
+        };
+        let expected_id = card.id.to_string();
+        ui.set_search_top_result(card);
+        ui.set_search_has_top_result(true);
+        if !thumb_url.is_empty() {
+            let images = self.images.clone();
+            let app_w = self.app.clone();
+            let gen_ref = Arc::clone(&self.thumb_gen);
+            let expected_gen = gen_ref.load(Ordering::Relaxed);
+            self.rt.spawn(async move {
+                if let Some(img) = images.load(&thumb_url, CARD_THUMB_PX).await {
+                    if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                        return;
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                            return;
+                        }
+                        if let Some(a) = app_w.upgrade() {
+                            let ui = a.global::<AppUi>();
+                            let mut cur = ui.get_search_top_result();
+                            if cur.id.as_str() == expected_id {
+                                cur.cover = rgba_to_slint_image(img.width, img.height, &img.rgba);
+                                ui.set_search_top_result(cur);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        true
+    }
+
+    /// Mirrors Android `SearchScreen.kt` 1:1: renders full `search_results` when present,
+    /// or instant previews from `search_suggestion_items` (clearing stale albums/artists/playlists),
+    /// or hides result panels so the Spotify-style vertical `SuggestionRow` list displays cleanly.
+    pub(super) fn render_search_results(&mut self, ui: &AppUi<'_>) {
+        if let Some(sr) = self.search_results.clone() {
+            let top_item: Option<ShelfItem> = if sr.filter == SearchFilter::All {
+                sr.top_result
+                    .clone()
+                    .or_else(|| sr.artists.first().cloned().map(ShelfItem::Artist))
+                    .or_else(|| sr.tracks.first().cloned().map(ShelfItem::Track))
+            } else {
+                None
+            };
+            let has_top = self.set_search_top_card(ui, top_item.as_ref());
+
+            self.search_tracks = sr.tracks.clone();
+            let cur_id = self.current_track.as_ref().map(|t| t.id.as_str());
+            let rows: Vec<TrackRow> = sr
+                .tracks
+                .iter()
+                .map(|t| track_to_row(t, cur_id, &self.liked_set))
+                .collect();
+            self.search_tracks_model.set_vec(rows);
+            self.spawn_list_thumbs(TrackListTarget::Search, &sr.tracks, 0, LIST_THUMB_PX);
+
+            let albums_m = Rc::new(VecModel::from(
+                sr.albums.iter().map(album_card_to_ui).collect::<Vec<_>>(),
+            ));
+            ui.set_search_albums(ModelRc::from(albums_m));
+            self.spawn_card_thumbs(
+                CardListTarget::SearchAlbums,
+                sr.albums.iter().map(|a| a.thumb.clone()).collect(),
+            );
+
+            let artists_m = Rc::new(VecModel::from(
+                sr.artists.iter().map(artist_card_to_ui).collect::<Vec<_>>(),
+            ));
+            ui.set_search_artists(ModelRc::from(artists_m));
+            self.spawn_card_thumbs(
+                CardListTarget::SearchArtists,
+                sr.artists.iter().map(|a| a.thumb.clone()).collect(),
+            );
+
+            let playlists_m = Rc::new(VecModel::from(
+                sr.playlists
+                    .iter()
+                    .map(playlist_card_to_ui)
+                    .collect::<Vec<_>>(),
+            ));
+            ui.set_search_playlists(ModelRc::from(playlists_m));
+            self.spawn_card_thumbs(
+                CardListTarget::SearchPlaylists,
+                sr.playlists.iter().map(|p| p.thumb.clone()).collect(),
+            );
+
+            let any = has_top
+                || !sr.tracks.is_empty()
+                || !sr.albums.is_empty()
+                || !sr.artists.is_empty()
+                || !sr.playlists.is_empty();
+            ui.set_search_has_results(any);
+            ui.set_search_empty_results(!any);
+            return;
+        }
+
+        // Instant suggestion preview mode (no full search results yet): always clear stale shelves
+        ui.set_search_empty_results(false);
+        ui.set_search_albums(ModelRc::from(Rc::new(VecModel::<CardItem>::default())));
+        ui.set_search_artists(ModelRc::from(Rc::new(VecModel::<CardItem>::default())));
+        ui.set_search_playlists(ModelRc::from(Rc::new(VecModel::<CardItem>::default())));
+
+        let instant_top = self.search_suggestion_items.first().cloned();
+        let has_top = self.set_search_top_card(ui, instant_top.as_ref());
+
+        let instant_tracks: Vec<Track> = self
+            .search_suggestion_items
+            .iter()
+            .filter_map(|item| match item {
+                ShelfItem::Track(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        self.search_tracks = instant_tracks.clone();
+        if instant_tracks.is_empty() {
+            self.search_tracks_model.set_vec(Vec::new());
+        } else {
+            let cur_id = self.current_track.as_ref().map(|t| t.id.as_str());
+            let rows: Vec<TrackRow> = instant_tracks
+                .iter()
+                .map(|t| track_to_row(t, cur_id, &self.liked_set))
+                .collect();
+            self.search_tracks_model.set_vec(rows);
+            self.spawn_list_thumbs(TrackListTarget::Search, &instant_tracks, 0, LIST_THUMB_PX);
+        }
+        ui.set_search_has_results(has_top || !instant_tracks.is_empty());
+    }
+
+    pub(super) fn recompute_search_inline_suffix(&self, ui: &AppUi<'_>, query: &str) {
+        if query.trim().is_empty() {
+            ui.set_search_inline_suffix("".into());
+            return;
+        }
+        let mut owned_artists: Vec<String> = Vec::new();
+        let mut candidates: Vec<&str> = Vec::new();
+        for term in &self.search_suggestions {
+            candidates.push(term.as_str());
+        }
+        for item in &self.search_suggestion_items {
+            match item {
+                ShelfItem::Track(t) => candidates.push(t.title.as_str()),
+                ShelfItem::Album(a) => candidates.push(a.title.as_str()),
+                ShelfItem::Artist(ar) => candidates.push(ar.name.as_str()),
+                ShelfItem::Playlist(p) => candidates.push(p.title.as_str()),
+            }
+        }
+        for hist in &self.search_history_cache {
+            candidates.push(hist.as_str());
+        }
+        for tr in &self.recent_tracks {
+            candidates.push(tr.title.as_str());
+            let disp = tr.artist_display();
+            if !disp.is_empty() {
+                owned_artists.push(disp);
+            }
+        }
+        for artist in &owned_artists {
+            candidates.push(artist.as_str());
+        }
+        let suffix = compute_inline_completion_suffix(query, candidates);
+        ui.set_search_inline_suffix(suffix.into());
     }
 
     fn reset_library_filter(&mut self, ui: &AppUi<'_>) {

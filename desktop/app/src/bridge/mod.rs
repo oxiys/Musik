@@ -2,9 +2,10 @@ use crate::controller::format_total_duration;
 use glassmusic_core::{
     AccentMode, AlbumCard, ArtistCard, AudioQuality, Command, EnqueuePos, EqPreset, LyricsKind,
     MiniPlayerSize, PageRef, PlayState, PlaylistCard, QueueSource, RepeatMode, Rgb,
-    SavedCollection, SearchFilter, Shelf, ShelfItem, SleepTimerMode, ThemeMode, Track, TrackId,
-    TrackKind, UiPatch, best_on_accent, build_collage_2x2, extract_accent, format_duration_ms,
-    format_duration_s, generate_composited_backdrop, generate_idle_backdrop, musik_brand_accent,
+    SavedCollection, SearchFilter, SearchResults, Shelf, ShelfItem, SleepTimerMode, ThemeMode,
+    Track, TrackId, TrackKind, UiPatch, best_on_accent, build_collage_2x2,
+    compute_inline_completion_suffix, extract_accent, format_duration_ms, format_duration_s,
+    generate_composited_backdrop, generate_idle_backdrop, musik_brand_accent,
 };
 use glassmusic_store::ImageCache;
 use glassmusic_win::{
@@ -102,6 +103,10 @@ pub struct UiBridge {
     liked_set: std::collections::HashSet<TrackId>,
     home_tracks_by_id: HashMap<String, Track>,
     search_tracks: Vec<Track>,
+    search_results: Option<SearchResults>,
+    search_history_cache: Vec<String>,
+    search_suggestions: Vec<String>,
+    search_suggestion_items: Vec<ShelfItem>,
     detail_tracks: Vec<Track>,
     detail_continuation: Option<String>,
     detail_collection: Option<SavedCollection>,
@@ -243,6 +248,10 @@ impl UiBridge {
             liked_set: Default::default(),
             home_tracks_by_id: HashMap::new(),
             search_tracks: Vec::new(),
+            search_results: None,
+            search_history_cache: Vec::new(),
+            search_suggestions: Vec::new(),
+            search_suggestion_items: Vec::new(),
             detail_tracks: Vec::new(),
             detail_continuation: None,
             detail_collection: None,

@@ -152,22 +152,14 @@ export component AppWindow inherits Window {
     property <bool> focus-active: root.immersive && AppUi.focus-mode;
     property <bool> eq-active: SettingsState.eq-b0 != 0 || SettingsState.eq-b1 != 0 || SettingsState.eq-b2 != 0
                             || SettingsState.eq-b3 != 0 || SettingsState.eq-b4 != 0 || SettingsState.eq-b5 != 0;
-    property <string> pending-live-search: "";
-
-    live-search-timer := Timer {
-        interval: 650ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            if (root.pending-live-search != "") {
-                AppUi.submit-search(root.pending-live-search, AppUi.search-filter);
-            }
-        }
-    }
 
     public function focus-search() {
         AppUi.focus-mode = false;
         search-box.focus-input();
+    }
+
+    public function unfocus-search() {
+        root-keys.focus();
     }
 
     // Blurred-cover atmosphere: only behind the immersive Now Playing page (elsewhere the
@@ -369,7 +361,7 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                // Mathematically centered Apple frosted pill search bar with smooth live search
+                // Mathematically centered Apple frosted pill search bar with Spotify-style live suggestions
                 search-box := GlassSearchInput {
                     width: clamp(root.width * 0.40, 280px, 480px);
                     x: (parent.width - self.width) / 2;
@@ -377,25 +369,26 @@ export component AppWindow inherits Window {
                     placeholder: "Cerca brani, album, artisti, playlist…";
                     shortcut-hint: "Ctrl+F";
                     text <=> AppUi.search-query;
-                    edited(val) => {
-                        if (val == "") {
-                            live-search-timer.running = false;
-                            root.pending-live-search = "";
-                        } else {
-                            root.pending-live-search = val;
-                            live-search-timer.restart();
+                    inline-suffix: AppUi.search-inline-suffix;
+                    focused => {
+                        if (AppUi.active-page != "search") {
+                            AppUi.open-search-page();
                         }
                     }
+                    edited(val) => {
+                        AppUi.search-query-edited(val);
+                    }
                     submitted(val) => {
-                        live-search-timer.running = false;
-                        root.pending-live-search = "";
                         AppUi.submit-search(val, AppUi.search-filter);
                         root-keys.focus();
                     }
+                    accept-inline => {
+                        AppUi.accept-inline-completion();
+                        root-keys.focus();
+                    }
                     cleared => {
-                        live-search-timer.running = false;
-                        root.pending-live-search = "";
                         AppUi.search-query = "";
+                        AppUi.search-query-edited("");
                     }
                 }
 
@@ -625,7 +618,12 @@ export component AppWindow inherits Window {
                                 label: "Cerca";
                                 compact: root.sidebar-rail;
                                 active: AppUi.active-page == "search";
-                                clicked => { AppUi.navigate("search"); }
+                                clicked => {
+                                    AppUi.open-search-page();
+                                    if (AppUi.search-query == "") {
+                                        search-box.focus-input();
+                                    }
+                                }
                             }
                             NavItem {
                                 icon: AppUi.active-page == "liked" ? "heart-filled" : "heart";

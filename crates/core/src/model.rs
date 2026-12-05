@@ -464,6 +464,40 @@ pub struct SearchSuggestions {
     pub items: Vec<ShelfItem>,
 }
 
+/// Computes an inline ghost-completion suffix for `raw_query` against an ordered list of
+/// suggestion candidates (YouTube Music suggestions, search history, recently played tracks).
+/// Matches case-insensitively on a prefix longer than `raw_query` and returns only the tail
+/// characters to display after the user's typed text.
+pub fn compute_inline_completion_suffix<'a, I>(raw_query: &str, candidates: I) -> String
+where
+    I: IntoIterator<Item = &'a str>,
+{
+    let q_trimmed_start = raw_query.trim_start();
+    if q_trimmed_start.is_empty() {
+        return String::new();
+    }
+    let q_lower = raw_query.to_lowercase();
+    let q_chars: Vec<char> = q_lower.chars().collect();
+    if q_chars.is_empty() {
+        return String::new();
+    }
+    for cand in candidates {
+        let c = cand.trim();
+        if c.is_empty() {
+            continue;
+        }
+        let c_chars: Vec<char> = c.chars().collect();
+        let c_lower_chars: Vec<char> = c.to_lowercase().chars().collect();
+        if c_lower_chars.len() > q_chars.len()
+            && c_lower_chars.len() == c_chars.len()
+            && c_lower_chars[..q_chars.len()] == q_chars[..]
+        {
+            return c_chars[q_chars.len()..].iter().collect();
+        }
+    }
+    String::new()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalPlaylist {
     pub id: i64,
@@ -854,12 +888,18 @@ pub enum Command {
     Navigate(PageRef),
     NavigateBack,
     NavigateForward,
+    OpenSearch,
     Search {
+        query: String,
+        filter: SearchFilter,
+    },
+    SearchQueryEdited {
         query: String,
         filter: SearchFilter,
     },
     RemoveSearchHistoryItem(String),
     ClearSearchHistory,
+    RemoveRecentTrack(TrackId),
     LoadPlaylistContinuation(String),
     // Local library
     CreatePlaylist(String),
@@ -961,9 +1001,18 @@ pub enum UiPatch {
         can_back: bool,
         can_forward: bool,
     },
+    SearchPageActivated {
+        can_back: bool,
+        can_forward: bool,
+    },
+    SearchLoading(bool),
     HomeLoaded(Result<Vec<Shelf>, String>),
     ExploreLoaded(Result<Vec<Shelf>, String>),
-    SearchLoaded(Result<SearchResults, String>),
+    SearchLoaded {
+        result: Result<SearchResults, String>,
+        is_live: bool,
+    },
+    SearchSuggestionsLoaded(SearchSuggestions),
     SearchHistory(Vec<String>),
     AlbumLoaded(Result<(AlbumDetail, bool), String>),
     ArtistLoaded(Result<ArtistDetail, String>),
@@ -1039,5 +1088,17 @@ mod tests {
         assert_eq!(MiniPlayerSize::snap_from(295, 70), MiniPlayerSize::Pill);
         assert_eq!(MiniPlayerSize::snap_from(390, 140), MiniPlayerSize::Card);
         assert_eq!(MiniPlayerSize::snap_from(330, 380), MiniPlayerSize::Square);
+    }
+
+    #[test]
+    fn test_inline_completion_suffix() {
+        let cands = ["Geolier", "Geolier - Per Noi", "Daft Punk"];
+        assert_eq!(compute_inline_completion_suffix("geo", cands), "lier");
+        assert_eq!(
+            compute_inline_completion_suffix("Geolier", cands),
+            " - Per Noi"
+        );
+        assert_eq!(compute_inline_completion_suffix("   ", cands), "");
+        assert_eq!(compute_inline_completion_suffix("xyz", cands), "");
     }
 }

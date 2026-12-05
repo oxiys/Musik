@@ -70,6 +70,99 @@ component HistoryChip inherits Rectangle {
     }
 }
 
+// Compact live search suggestion chip shown above active results
+component SuggestionChip inherits Rectangle {
+    in property <string> term;
+    callback clicked();
+
+    height: 30px;
+    border-radius: Theme.radius-pill;
+    background: ta.pressed ? Theme.surface-3
+              : ta.has-hover ? Theme.surface-2
+              : Theme.surface-1;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.stroke-strong : Theme.stroke;
+    animate background { duration: Theme.fast; }
+
+    ta := TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+
+        AppleIcon {
+            y: (parent.height - self.height) / 2;
+            name: "search";
+            size: 12px;
+            icon-color: Theme.text-3;
+        }
+        Text {
+            text: root.term;
+            font-family: Theme.font-sans;
+            font-size: Theme.caption;
+            font-weight: 500;
+            color: ta.has-hover ? Theme.text-1 : Theme.text-2;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Spotify-style full-width live suggestion row shown before results finish loading
+component SuggestionRow inherits Rectangle {
+    in property <string> term;
+    callback clicked();
+
+    height: 44px;
+    border-radius: Theme.radius-m;
+    background: ta.pressed ? Theme.surface-2
+              : ta.has-hover ? Theme.surface-1
+              : transparent;
+    animate background { duration: Theme.fast; }
+
+    ta := TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.sp-3;
+        padding-right: Theme.sp-3;
+        spacing: Theme.sp-3;
+        alignment: stretch;
+
+        AppleIcon {
+            y: (parent.height - self.height) / 2;
+            name: "search";
+            size: 15px;
+            icon-color: Theme.text-3;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.term;
+            font-family: Theme.font-sans;
+            font-size: Theme.body;
+            font-weight: 500;
+            color: Theme.text-1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: "↗";
+            font-family: Theme.font-sans;
+            font-size: 13px;
+            color: ta.has-hover ? Theme.text-2 : Theme.text-3;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // Apple / Spotify Top Result card supporting both side-by-side square card and narrow horizontal banner
 component TopResultCard inherits GlassPanel {
     in property <bool> horizontal-mode: false;
@@ -263,6 +356,7 @@ component TopResultCard inherits GlassPanel {
 export component SearchPage inherits Rectangle {
     background: transparent;
     property <bool> split-top-row: root.width >= 820px;
+    property <bool> has-live-preview: AppUi.search-has-results || AppUi.search-suggestions.length > 0;
 
     VerticalLayout {
         padding: Theme.sp-6;
@@ -272,72 +366,174 @@ export component SearchPage inherits Rectangle {
             spacing: Theme.sp-2;
             alignment: start;
 
-            PillButton { label: "Tutti"; selected: AppUi.search-filter == 0; clicked => { AppUi.submit-search(AppUi.search-query, 0); } }
-            PillButton { label: "Brani"; selected: AppUi.search-filter == 1; clicked => { AppUi.submit-search(AppUi.search-query, 1); } }
-            PillButton { label: "Album"; selected: AppUi.search-filter == 2; clicked => { AppUi.submit-search(AppUi.search-query, 2); } }
-            PillButton { label: "Artisti"; selected: AppUi.search-filter == 3; clicked => { AppUi.submit-search(AppUi.search-query, 3); } }
-            PillButton { label: "Playlist"; selected: AppUi.search-filter == 4; clicked => { AppUi.submit-search(AppUi.search-query, 4); } }
-            PillButton { label: "Video"; selected: AppUi.search-filter == 5; clicked => { AppUi.submit-search(AppUi.search-query, 5); } }
+            PillButton { label: "Tutti"; selected: AppUi.search-filter == 0; clicked => { AppUi.set-search-filter(0); } }
+            PillButton { label: "Brani"; selected: AppUi.search-filter == 1; clicked => { AppUi.set-search-filter(1); } }
+            PillButton { label: "Album"; selected: AppUi.search-filter == 2; clicked => { AppUi.set-search-filter(2); } }
+            PillButton { label: "Artisti"; selected: AppUi.search-filter == 3; clicked => { AppUi.set-search-filter(3); } }
+            PillButton { label: "Playlist"; selected: AppUi.search-filter == 4; clicked => { AppUi.set-search-filter(4); } }
+            PillButton { label: "Video"; selected: AppUi.search-filter == 5; clicked => { AppUi.set-search-filter(5); } }
         }
 
-        if AppUi.search-query == "" : VerticalLayout {
+        // Subtle live loading bar when refreshing results over existing preview/suggestions
+        if AppUi.search-query != "" && AppUi.search-loading && root.has-live-preview : Rectangle {
+            height: 2px;
+            border-radius: 1px;
+            background: Theme.accent;
+        }
+
+        if AppUi.search-query == "" : ScrollView {
             vertical-stretch: 1;
-            spacing: Theme.sp-4;
-            alignment: start;
+            VerticalLayout {
+                spacing: Theme.sp-6;
+                alignment: start;
 
-            if AppUi.search-history.length > 0 : HorizontalLayout {
-                alignment: space-between;
-                Text {
-                    text: "Ricerche recenti";
-                    font-family: Theme.font-sans;
-                    font-size: Theme.subtitle;
-                    font-weight: 700;
-                    color: Theme.text-1;
-                }
-                PillButton {
-                    label: "Cancella cronologia";
-                    clicked => { AppUi.clear-search-history(); }
-                }
-            }
-
-            if AppUi.search-history.length > 0 : Flickable {
-                height: 40px;
-                content-width: hist-row.preferred-width;
-                interactive: true;
-
-                hist-row := HorizontalLayout {
-                    spacing: Theme.sp-2;
-                    alignment: start;
-                    for q in AppUi.search-history : HistoryChip {
-                        query: q;
-                        clicked => {
-                            AppUi.search-query = q;
-                            AppUi.submit-search(q, AppUi.search-filter);
+                if AppUi.search-history.length > 0 : VerticalLayout {
+                    spacing: Theme.sp-3;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: "Ricerche recenti";
+                            font-family: Theme.font-sans;
+                            font-size: Theme.subtitle;
+                            font-weight: 700;
+                            color: Theme.text-1;
                         }
-                        removed => { AppUi.remove-search-history-item(q); }
+                        PillButton {
+                            label: "Cancella cronologia";
+                            clicked => { AppUi.clear-search-history(); }
+                        }
+                    }
+
+                    Flickable {
+                        height: 36px;
+                        content-width: hist-row.preferred-width;
+                        interactive: true;
+
+                        hist-row := HorizontalLayout {
+                            x: 0px;
+                            y: 0px;
+                            width: self.preferred-width;
+                            height: parent.height;
+                            spacing: Theme.sp-2;
+                            alignment: start;
+                            for q in AppUi.search-history : HistoryChip {
+                                y: (parent.height - self.height) / 2;
+                                query: q;
+                                clicked => { AppUi.accept-search-suggestion(q); }
+                                removed => { AppUi.remove-search-history-item(q); }
+                            }
+                        }
                     }
                 }
-            }
 
-            if AppUi.search-history.length == 0 : EmptyState {
-                icon: "search";
-                title: "Cerca su YouTube Music";
-                subtitle: "Premi Ctrl+F per cercare brani, album, artisti o playlist.";
+                if AppUi.recent-tracks.length > 0 : VerticalLayout {
+                    spacing: Theme.sp-2;
+                    Text {
+                        text: "Ascoltati di recente";
+                        font-family: Theme.font-sans;
+                        font-size: Theme.subtitle;
+                        font-weight: 700;
+                        color: Theme.text-1;
+                    }
+                    VerticalLayout {
+                        spacing: 0px;
+                        for tr[idx] in AppUi.recent-tracks : Rectangle {
+                            visible: idx < 15;
+                            height: idx < 15 ? 60px : 0px;
+                            clip: true;
+                            ListRow {
+                                width: parent.width;
+                                track: tr;
+                                show-remove: true;
+                                play-clicked => { AppUi.play-recent-track(idx); }
+                                like-clicked => { AppUi.toggle-like-track(tr.id); }
+                                remove-clicked => { AppUi.remove-recent-track(tr.id); }
+                                menu-clicked(mx, my) => {
+                                    AppUi.ctx-x = mx;
+                                    AppUi.ctx-y = my;
+                                    AppUi.ctx-track-id = tr.id;
+                                    AppUi.ctx-track-title = tr.title;
+                                    AppUi.ctx-album-id = tr.album-id;
+                                    AppUi.ctx-artist-id = tr.artist-id;
+                                    AppUi.ctx-open = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if AppUi.search-history.length == 0 && AppUi.recent-tracks.length == 0 : EmptyState {
+                    icon: "search";
+                    title: "Cerca su YouTube Music";
+                    subtitle: "Premi Ctrl+F per cercare brani, album, artisti o playlist.";
+                }
             }
         }
 
-        if AppUi.search-query != "" && AppUi.search-loading : VerticalLayout {
+        if AppUi.search-query != "" && AppUi.search-loading && !root.has-live-preview : VerticalLayout {
             spacing: Theme.sp-2;
             vertical-stretch: 1;
             for i in [0, 1, 2, 3, 4, 5] : SkeletonBlock { height: 54px; }
         }
 
-        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error != "" : ErrorState {
+        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error != "" && !root.has-live-preview : ErrorState {
             message: AppUi.search-error;
             retry => { AppUi.submit-search(AppUi.search-query, AppUi.search-filter); }
         }
 
-        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error == ""
+        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error == "" && AppUi.search-empty-results && AppUi.search-suggestions.length == 0 : EmptyState {
+            icon: "search";
+            title: "Nessun risultato";
+            subtitle: "Prova con un'altra parola chiave o cambia filtro.";
+        }
+
+        // Instant Spotify-style suggestions list while typing before results populate
+        if AppUi.search-query != "" && !AppUi.search-has-results && AppUi.search-suggestions.length > 0 : ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 2px;
+                alignment: start;
+
+                Text {
+                    text: "Suggerimenti";
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    font-weight: 700;
+                    letter-spacing: 0.6px;
+                    color: Theme.text-3;
+                }
+                Rectangle { height: 6px; background: transparent; }
+
+                for term in AppUi.search-suggestions : SuggestionRow {
+                    term: term;
+                    clicked => { AppUi.accept-search-suggestion(term); }
+                }
+            }
+        }
+
+        // Compact suggestion chips row above active results
+        if AppUi.search-query != "" && AppUi.search-has-results && AppUi.search-suggestions.length > 0 : Flickable {
+            height: 34px;
+            content-width: sug-chips-row.preferred-width;
+            interactive: true;
+
+            sug-chips-row := HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: Theme.sp-2;
+                alignment: start;
+                for term in AppUi.search-suggestions : SuggestionChip {
+                    y: (parent.height - self.height) / 2;
+                    term: term;
+                    clicked => { AppUi.accept-search-suggestion(term); }
+                }
+            }
+        }
+
+        if AppUi.search-query != "" && AppUi.search-has-results && AppUi.search-error == ""
+           && !AppUi.search-has-top-result
            && (AppUi.search-filter == 1 || AppUi.search-filter == 5) : ListView {
             vertical-stretch: 1;
             for tr[idx] in AppUi.search-tracks : ListRow {
@@ -356,15 +552,15 @@ export component SearchPage inherits Rectangle {
             }
         }
 
-        if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error == ""
-           && AppUi.search-filter != 1 && AppUi.search-filter != 5 : ScrollView {
+        if AppUi.search-query != "" && AppUi.search-has-results && AppUi.search-error == ""
+           && (AppUi.search-has-top-result || (AppUi.search-filter != 1 && AppUi.search-filter != 5)) : ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: Theme.sp-6;
                 alignment: start;
 
                 // Wide canvas (>= 820px): Top Result card side-by-side with Top 4 Brani
-                if AppUi.search-filter == 0 && AppUi.search-has-top-result && root.split-top-row : HorizontalLayout {
+                if AppUi.search-has-top-result && root.split-top-row : HorizontalLayout {
                     spacing: Theme.sp-6;
 
                     VerticalLayout {
@@ -424,7 +620,7 @@ export component SearchPage inherits Rectangle {
                 }
 
                 // Narrow canvas (< 820px, e.g. Queue panel open): stack full-width Top Result above Brani
-                if AppUi.search-filter == 0 && AppUi.search-has-top-result && !root.split-top-row : VerticalLayout {
+                if AppUi.search-has-top-result && !root.split-top-row : VerticalLayout {
                     spacing: Theme.sp-6;
                     alignment: start;
 
@@ -475,8 +671,8 @@ export component SearchPage inherits Rectangle {
                     }
                 }
 
-                // Fallback full track list if no top result or non-All filter
-                if (AppUi.search-filter != 0 || !AppUi.search-has-top-result) && AppUi.search-tracks.length > 0 : VerticalLayout {
+                // Fallback full track list if no top result
+                if !AppUi.search-has-top-result && AppUi.search-tracks.length > 0 : VerticalLayout {
                     spacing: Theme.sp-2;
                     Text {
                         text: "Brani";

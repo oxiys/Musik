@@ -14,8 +14,8 @@ android {
     applicationId = "com.musik.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 6
-    versionName = "0.1.5"
+    versionCode = 7
+    versionName = "0.1.6"
 
     ndk {
       abiFilters += listOf("arm64-v8a")
@@ -81,9 +81,10 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Media3 / ExoPlayer (hardware offload audio playback + MediaSession background service)
+  // Media3 / ExoPlayer (audio playback + LRU disk cache + MediaSession background service)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.datasource.okhttp)
+  implementation(libs.androidx.media3.database)
   implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.common)
 

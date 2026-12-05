@@ -7,6 +7,7 @@ pub struct SelectedAudio<'a> {
     pub itag: u32,
     pub bitrate_kbps: u32,
     pub mime: &'a str,
+    pub content_length: Option<u64>,
 }
 
 /// Returns all playable audio-only streams ordered by quality preference (Section 5.2).
@@ -92,6 +93,7 @@ fn to_selected(s: &AudioStream) -> SelectedAudio<'_> {
         itag: s.itag,
         bitrate_kbps: bps / 1000,
         mime: &s.mime,
+        content_length: (s.size > 0).then_some(s.size),
     }
 }
 

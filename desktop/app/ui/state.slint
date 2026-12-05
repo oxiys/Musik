@@ -156,6 +156,10 @@ export global AppUi {
     in-out property <bool> search-loading: false;
     in-out property <string> search-error: "";
     in-out property <[string]> search-history;
+    in-out property <[string]> search-suggestions;
+    in-out property <string> search-inline-suffix: "";
+    in-out property <bool> search-has-results: false;
+    in-out property <bool> search-empty-results: false;
     in-out property <bool> search-has-top-result: false;
     in-out property <CardItem> search-top-result;
     in-out property <[TrackRow]> search-tracks;
@@ -241,9 +245,15 @@ export global AppUi {
     callback navigate(string);
     callback navigate-back();
     callback navigate-forward();
+    callback open-search-page();
     callback submit-search(string, int);
+    callback search-query-edited(string);
+    callback set-search-filter(int);
+    callback accept-search-suggestion(string);
+    callback accept-inline-completion();
     callback remove-search-history-item(string);
     callback clear-search-history();
+    callback remove-recent-track(string);
     callback retry-current-page();
     callback open-card(string, string);        // kind, id
     callback start-radio-card(string, string); // kind, id

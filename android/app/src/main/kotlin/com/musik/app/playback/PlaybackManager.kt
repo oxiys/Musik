@@ -76,13 +76,17 @@ class PlaybackManager(
     private var controller: MediaController? = null
     private var pendingPlayback: Pair<MediaItem, Long>? = null
     private var playJob: Job? = null
+    private var auxFallbackJob: Job? = null
     private var radioJob: Job? = null
     private var lyricsJob: Job? = null
     private var pollJob: Job? = null
     private var bgHistoryJob: Job? = null
-    private var bgPrefetchJob: Job? = null
+    private var bgUrlPrefetchJob: Job? = null
+    private var bgChunkWarmJob: Job? = null
     private var sleepTimerJob: Job? = null
-    private var prefetchedTrackId: String? = null
+    private var pendingAuxTrack: Pair<Track, Boolean>? = null
+    private var prefetchedUrlTrackId: String? = null
+    private var warmedChunkTrackId: String? = null
     private var loggedHistoryTrackId: String? = null
     private var retriedErrorTrackId: String? = null
     private var listenedAccumMs: Long = 0L
@@ -120,6 +124,7 @@ class PlaybackManager(
                 if (dur != null) {
                     _state.update { it.copy(durMs = dur) }
                 }
+                _state.value.currentTrack?.id?.let { flushAuxiliaryFetchesFor(it) }
                 if (!uiVisible && controller?.isPlaying == true) {
                     scheduleBackgroundTimers()
                 }
@@ -303,25 +308,7 @@ class PlaybackManager(
                 error = null,
             )
         }
-        playTrackInternal(track, startPosMs = startPosMs)
-        radioJob?.cancel()
-        radioJob = scope.launch(Dispatchers.IO) {
-            MusikNative.ensureInitialized(context)
-            repo.radio(track.id, audioOnly = audioOnlyRadio).onSuccess { radio ->
-                val extras = radio.tracks.filter { it.id != track.id }
-                if (extras.isNotEmpty()) {
-                    _state.update { st ->
-                        if (st.currentTrack?.id == track.id) {
-                            val merged = st.queue + extras
-                            originalQueue = merged
-                            st.copy(queue = merged)
-                        } else {
-                            st
-                        }
-                    }
-                }
-            }
-        }
+        playTrackInternal(track, startPosMs = startPosMs, fetchRadio = true)
     }
 
     fun playQueueIndex(index: Int) {
@@ -375,6 +362,8 @@ class PlaybackManager(
         stopPositionPolling()
         cancelBackgroundTimers()
         playJob?.cancel()
+        auxFallbackJob?.cancel()
+        pendingAuxTrack = null
         radioJob?.cancel()
         lyricsJob?.cancel()
         pendingPlayback = null
@@ -485,16 +474,21 @@ class PlaybackManager(
         track: Track,
         startPosMs: Long = 0L,
         bypassCache: Boolean = false,
+        fetchRadio: Boolean = false,
     ) {
         attach()
         val isTrackSwap = _state.value.currentTrack?.id != track.id
         playJob?.cancel()
+        auxFallbackJob?.cancel()
         if (isTrackSwap) {
             radioJob?.cancel()
             lyricsJob?.cancel()
+            // Immediately stop previous stream reads so 100% of network & Tokio goes to the new track
+            controller?.stop()
         }
         cancelBackgroundTimers()
-        prefetchedTrackId = null
+        prefetchedUrlTrackId = null
+        warmedChunkTrackId = null
         loggedHistoryTrackId = null
         if (!bypassCache) retriedErrorTrackId = null
         listenedAccumMs = 0L
@@ -520,6 +514,10 @@ class PlaybackManager(
             )
         }
 
+        // Defer lyrics, radio, and track enrichment until audio reaches STATE_READY (zero contention
+        // on DNS, radio modem, Tokio & SQLite during critical startup, and zero wasted work on skips!).
+        pendingAuxTrack = track to fetchRadio
+
         // Resolve audio stream via Rust engine + local RangeProxy
         playJob = scope.launch {
             val offlineUri = app?.trackDownloader?.getPlayableOfflineUri(track.id)
@@ -534,6 +532,7 @@ class PlaybackManager(
                     .setMediaMetadata(buildMediaMetadata(track))
                     .build()
                 dispatchMediaItem(mediaItem, startPosMs)
+                scheduleAuxFallback(track.id)
                 return@launch
             }
 
@@ -541,10 +540,12 @@ class PlaybackManager(
             if (bypassCache) {
                 MusikNative.call("reset_network", "{}")
             }
+            val alreadyCachedOnDisk = !bypassCache && (app?.hasCachedAudioHead(track.id) == true)
             val streamRes = repo.resolveStream(
                 trackId = track.id,
                 dataSaver = dataSaver,
                 bypassCache = bypassCache,
+                warmChunk0 = !alreadyCachedOnDisk,
             )
             ensureActive()
             if (_state.value.currentTrack?.id != track.id) return@launch
@@ -567,13 +568,16 @@ class PlaybackManager(
                 val mediaItem = MediaItem.Builder()
                     .setMediaId(track.id)
                     .setUri(info.playUrl)
+                    .setCustomCacheKey("audio-${track.id}-${info.itag}")
                     .apply { if (cleanMime != null) setMimeType(cleanMime) }
                     .setMediaMetadata(buildMediaMetadata(track))
                     .build()
                 dispatchMediaItem(mediaItem, startPosMs)
+                scheduleAuxFallback(track.id)
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 if (!isActive || _state.value.currentTrack?.id != track.id) return@onFailure
+                pendingAuxTrack = null
                 Log.e(TAG, "resolveStream failed for ${track.id}: ${err.message}", err)
                 _state.update {
                     it.copy(
@@ -584,13 +588,53 @@ class PlaybackManager(
                 }
             }
         }
+    }
 
-        // Concurrently resolve 5-provider synced lyrics (skip if completely backgrounded to save radio)
-        val hasLyricsAlready = !isTrackSwap && (_state.value.lyrics.isSynced || _state.value.lyrics.isPlain)
+    private fun scheduleAuxFallback(trackId: String) {
+        auxFallbackJob?.cancel()
+        auxFallbackJob = scope.launch {
+            delay(1_200L)
+            flushAuxiliaryFetchesFor(trackId)
+        }
+    }
+
+    private fun flushAuxiliaryFetchesFor(trackId: String) {
+        val pending = pendingAuxTrack ?: return
+        if (pending.first.id != trackId) return
+        pendingAuxTrack = null
+        auxFallbackJob?.cancel()
+        auxFallbackJob = null
+
+        val (track, fetchRadio) = pending
+        val curState = _state.value
+        if (curState.currentTrack?.id != trackId) return
+
+        val hasLyricsAlready = curState.lyrics.isSynced || curState.lyrics.isPlain
         if (uiVisible && !hasLyricsAlready) {
             fetchLyricsAsync(track, bypassCache = false)
         }
-        // If track came from a stripped card without valid artist or duration, enrich asynchronously
+
+        if (fetchRadio) {
+            radioJob?.cancel()
+            radioJob = scope.launch(Dispatchers.IO) {
+                MusikNative.ensureInitialized(context)
+                repo.radio(track.id, audioOnly = audioOnlyRadio).onSuccess { radio ->
+                    val extras = radio.tracks.filter { it.id != track.id }
+                    if (extras.isNotEmpty()) {
+                        _state.update { st ->
+                            if (st.currentTrack?.id == track.id) {
+                                val merged = st.queue + extras
+                                originalQueue = merged
+                                st.copy(queue = merged)
+                            } else {
+                                st
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (!track.hasValidArtist() || track.durationS == 0) {
             scope.launch(Dispatchers.IO) {
                 repo.trackDetails(track.id).onSuccess { detailed ->
@@ -714,10 +758,13 @@ class PlaybackManager(
                     val cur = _state.value.currentTrack
                     if (cur != null && listenedAccumMs >= HISTORY_MIN_MS && loggedHistoryTrackId != cur.id) {
                         logPlayHistory(cur, (listenedAccumMs / 1000L).toInt().coerceAtLeast(1))
+                        // Stage 1 prefetch (0 audio bytes): cache next track URL in SQLite after 5s listening
+                        maybePrefetchNextUrl()
                     }
 
-                    if (dur > 20_000L && (dur - pos) <= 20_000L) {
-                        maybePrefetchNext()
+                    // Stage 2 prefetch (last 15s before EOF): warm Chunk 0 for near-gapless auto-advance
+                    if (dur > 15_000L && (dur - pos) <= 15_000L) {
+                        maybeWarmNextChunk0()
                     }
                 }
                 delay(250L)
@@ -748,16 +795,23 @@ class PlaybackManager(
                 delay(remainingForHistory)
                 if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id && loggedHistoryTrackId != cur.id) {
                     logPlayHistory(cur, (HISTORY_MIN_MS / 1000L).toInt())
+                    maybePrefetchNextUrl()
+                }
+            }
+        } else {
+            bgUrlPrefetchJob = scope.launch {
+                if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id) {
+                    maybePrefetchNextUrl()
                 }
             }
         }
 
-        if (dur > 20_000L) {
-            val delayUntilPrefetch = ((dur - pos) - 20_000L).coerceAtLeast(0L)
-            bgPrefetchJob = scope.launch {
-                if (delayUntilPrefetch > 0L) delay(delayUntilPrefetch)
+        if (dur > 15_000L) {
+            val delayUntilWarm = ((dur - pos) - 15_000L).coerceAtLeast(0L)
+            bgChunkWarmJob = scope.launch {
+                if (delayUntilWarm > 0L) delay(delayUntilWarm)
                 if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id) {
-                    maybePrefetchNext()
+                    maybeWarmNextChunk0()
                 }
             }
         }
@@ -766,8 +820,10 @@ class PlaybackManager(
     private fun cancelBackgroundTimers() {
         bgHistoryJob?.cancel()
         bgHistoryJob = null
-        bgPrefetchJob?.cancel()
-        bgPrefetchJob = null
+        bgUrlPrefetchJob?.cancel()
+        bgUrlPrefetchJob = null
+        bgChunkWarmJob?.cancel()
+        bgChunkWarmJob = null
     }
 
     private fun logPlayHistory(track: Track, listenedS: Int) {
@@ -787,13 +843,38 @@ class PlaybackManager(
         }
     }
 
-    private fun maybePrefetchNext() {
+    /** Stage 1 (zero audio bytes): caches only the next track's resolved URL in SQLite. */
+    private fun maybePrefetchNextUrl() {
         val st = _state.value
         val nextTrack = st.queue.getOrNull(st.currentIndex + 1) ?: return
-        if (prefetchedTrackId == nextTrack.id) return
-        prefetchedTrackId = nextTrack.id
+        if (prefetchedUrlTrackId == nextTrack.id) return
+        if (app?.trackDownloader?.getPlayableOfflineUri(nextTrack.id) != null) return
+        prefetchedUrlTrackId = nextTrack.id
         scope.launch(Dispatchers.IO) {
-            repo.resolveStream(nextTrack.id, dataSaver = dataSaver, bypassCache = false)
+            repo.resolveStream(
+                trackId = nextTrack.id,
+                dataSaver = dataSaver,
+                bypassCache = false,
+                warmChunk0 = false,
+            )
+        }
+    }
+
+    /** Stage 2 (15s before EOF): warms Chunk 0 into RangeProxy unless already in flash SimpleCache. */
+    private fun maybeWarmNextChunk0() {
+        val st = _state.value
+        val nextTrack = st.queue.getOrNull(st.currentIndex + 1) ?: return
+        if (warmedChunkTrackId == nextTrack.id) return
+        if (app?.trackDownloader?.getPlayableOfflineUri(nextTrack.id) != null) return
+        warmedChunkTrackId = nextTrack.id
+        val cachedOnDisk = app?.hasCachedAudioHead(nextTrack.id) == true
+        scope.launch(Dispatchers.IO) {
+            repo.resolveStream(
+                trackId = nextTrack.id,
+                dataSaver = dataSaver,
+                bypassCache = false,
+                warmChunk0 = !cachedOnDisk,
+            )
         }
     }
 

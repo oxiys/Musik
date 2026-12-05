@@ -120,6 +120,7 @@ class MusikRepository {
         dataSaver: Boolean = false,
         bypassCache: Boolean = false,
         preferMp4: Boolean = false,
+        warmChunk0: Boolean = !preferMp4,
     ): Result<ResolvedStreamInfo> =
         rpc(
             "resolve_stream",
@@ -128,6 +129,7 @@ class MusikRepository {
                 put("data_saver", dataSaver)
                 put("bypass_cache", bypassCache)
                 put("prefer_mp4", preferMp4)
+                put("warm_chunk0", warmChunk0)
             },
         )
 

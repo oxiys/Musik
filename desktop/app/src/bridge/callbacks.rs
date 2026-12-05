@@ -372,11 +372,169 @@ pub(super) fn wire_callbacks(
     }
     {
         let b = Rc::clone(&bridge);
+        ui.on_open_search_page(move || {
+            let _ = b.borrow().cmd_tx.send(Command::OpenSearch);
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
         ui.on_submit_search(move |query, filter_i| {
-            let _ = b.borrow().cmd_tx.send(Command::Search {
-                query: query.to_string(),
+            let mut br = b.borrow_mut();
+            let clean = query.trim().to_owned();
+            if let Some(a) = br.app.upgrade() {
+                let ui = a.global::<AppUi>();
+                ui.set_search_inline_suffix("".into());
+                ui.set_search_filter(filter_i);
+                if clean.is_empty() {
+                    br.clear_search_preview(&ui);
+                } else {
+                    if ui.get_search_query().as_str() != clean.as_str() {
+                        ui.set_search_query(clean.as_str().into());
+                    }
+                    ui.set_search_loading(true);
+                    ui.set_search_error("".into());
+                    ui.set_search_empty_results(false);
+                    br.sync_search_suggestion_chips(&ui, &clean);
+                }
+            }
+            let _ = br.cmd_tx.send(Command::Search {
+                query: clean,
                 filter: int_to_filter(filter_i),
             });
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_set_search_filter(move |filter_i| {
+            let mut br = b.borrow_mut();
+            let filter = int_to_filter(filter_i);
+            let clean = if let Some(a) = br.app.upgrade() {
+                let ui = a.global::<AppUi>();
+                ui.set_search_filter(filter_i);
+                let q = ui.get_search_query().to_string();
+                let trimmed = q.trim().to_owned();
+                if !trimmed.is_empty() {
+                    br.search_results = None;
+                    ui.set_search_inline_suffix("".into());
+                    ui.set_search_loading(true);
+                    ui.set_search_error("".into());
+                    ui.set_search_empty_results(false);
+                    br.render_search_results(&ui);
+                }
+                trimmed
+            } else {
+                String::new()
+            };
+            let _ = br.cmd_tx.send(Command::Search {
+                query: clean,
+                filter,
+            });
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_search_query_edited(move |query| {
+            let mut br = b.borrow_mut();
+            let q = query.to_string();
+            let filter = if let Some(a) = br.app.upgrade() {
+                let ui = a.global::<AppUi>();
+                let trimmed = q.trim();
+                if trimmed.is_empty() {
+                    br.clear_search_preview(&ui);
+                } else {
+                    ui.set_search_error("".into());
+                    ui.set_search_empty_results(false);
+                    if trimmed.chars().count() < 2 {
+                        br.search_results = None;
+                        br.search_suggestion_items.clear();
+                        ui.set_search_loading(false);
+                        br.render_search_results(&ui);
+                    } else if let Some(ref prev) = br.search_results {
+                        let q_lo = trimmed.to_lowercase();
+                        let prev_lo = prev.query.trim().to_lowercase();
+                        if !q_lo.starts_with(&prev_lo) && !prev_lo.starts_with(&q_lo) {
+                            br.search_results = None;
+                            br.search_suggestion_items.clear();
+                            br.render_search_results(&ui);
+                        }
+                    }
+                    br.sync_search_suggestion_chips(&ui, &q);
+                }
+                int_to_filter(ui.get_search_filter())
+            } else {
+                SearchFilter::All
+            };
+            let _ = br
+                .cmd_tx
+                .send(Command::SearchQueryEdited { query: q, filter });
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_accept_search_suggestion(move |term| {
+            let br = b.borrow();
+            let clean = term.trim().to_owned();
+            if clean.is_empty() {
+                return;
+            }
+            let filter_i = if let Some(a) = br.app.upgrade() {
+                let ui = a.global::<AppUi>();
+                ui.set_search_query(clean.as_str().into());
+                ui.set_search_inline_suffix("".into());
+                ui.set_search_loading(true);
+                ui.set_search_error("".into());
+                ui.set_search_empty_results(false);
+                br.sync_search_suggestion_chips(&ui, &clean);
+                a.invoke_unfocus_search();
+                ui.get_search_filter()
+            } else {
+                0
+            };
+            let _ = br.cmd_tx.send(Command::Search {
+                query: clean,
+                filter: int_to_filter(filter_i),
+            });
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_accept_inline_completion(move || {
+            let br = b.borrow();
+            let accepted = if let Some(a) = br.app.upgrade() {
+                let ui = a.global::<AppUi>();
+                let q = ui.get_search_query().to_string();
+                let suffix = ui.get_search_inline_suffix().to_string();
+                if suffix.is_empty() {
+                    None
+                } else {
+                    let full = format!("{q}{suffix}").trim().to_owned();
+                    ui.set_search_query(full.as_str().into());
+                    ui.set_search_inline_suffix("".into());
+                    ui.set_search_loading(true);
+                    ui.set_search_error("".into());
+                    ui.set_search_empty_results(false);
+                    br.sync_search_suggestion_chips(&ui, &full);
+                    a.invoke_unfocus_search();
+                    Some((full, ui.get_search_filter()))
+                }
+            } else {
+                None
+            };
+            if let Some((full, filter_i)) = accepted {
+                let _ = br.cmd_tx.send(Command::Search {
+                    query: full,
+                    filter: int_to_filter(filter_i),
+                });
+            }
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_remove_recent_track(move |track_id| {
+            let _ = b
+                .borrow()
+                .cmd_tx
+                .send(Command::RemoveRecentTrack(TrackId::new(track_id.as_str())));
         });
     }
     {
@@ -578,6 +736,9 @@ pub(super) fn wire_callbacks(
                 .ok()
                 .filter(|&i| i < br.search_tracks.len())
             {
+                if let Some(a) = br.app.upgrade() {
+                    a.invoke_unfocus_search();
+                }
                 let _ = br.cmd_tx.send(Command::PlayTracks {
                     tracks: br.search_tracks.clone(),
                     index: i,
@@ -614,6 +775,11 @@ pub(super) fn wire_callbacks(
                 .filter_map(|&i| br.recent_tracks.get(i).cloned())
                 .collect();
             if let Some(i) = usize::try_from(idx).ok().filter(|&i| i < tracks.len()) {
+                if let Some(a) = br.app.upgrade()
+                    && a.global::<AppUi>().get_active_page().as_str() == "search"
+                {
+                    a.invoke_unfocus_search();
+                }
                 let _ = br.cmd_tx.send(Command::PlayTracks {
                     tracks,
                     index: i,

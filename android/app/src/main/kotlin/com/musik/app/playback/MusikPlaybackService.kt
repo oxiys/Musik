@@ -20,6 +20,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -94,8 +96,8 @@ class MusikPlaybackService : MediaSessionService() {
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500,
+                /* bufferForPlaybackMs = */ 300,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500,
             )
             .setTargetBufferBytes(4 * 1024 * 1024) // Strict 4 MiB audio buffer cap (~3 min Opus)
             .setPrioritizeTimeOverSizeThresholds(false)
@@ -111,8 +113,15 @@ class MusikPlaybackService : MediaSessionService() {
             .readTimeout(20, TimeUnit.SECONDS)
             .build()
 
-        val dataSourceFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
-            .setUserAgent("Musik/0.1.5 (Android)")
+        val upstreamFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
+            .setUserAgent("Musik/0.1.6 (Android)")
+
+        val cacheDataSourceFactory = CacheDataSource.Factory()
+            .setCache(app.audioDiskCache)
+            .setUpstreamDataSourceFactory(upstreamFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+        val dataSourceFactory = DefaultDataSource.Factory(this, cacheDataSourceFactory)
 
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))

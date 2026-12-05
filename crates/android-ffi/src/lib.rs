@@ -1,5 +1,6 @@
 use glassmusic_core::{
-    AudioQuality, LyricsKind, LyricsModel, SavedCollection, SearchFilter, Track, TrackId,
+    AudioQuality, ExtractSource, LyricsKind, LyricsModel, SavedCollection, SearchFilter, Track,
+    TrackId,
 };
 use glassmusic_lyrics::{LyricsClient, parse_youtube_captions_xml};
 use glassmusic_store::Store;
@@ -32,9 +33,11 @@ pub struct MusikAndroidEngine {
 }
 
 fn build_android_http_client() -> Result<reqwest::Client, String> {
+    // Rely on connect_timeout(8s) + read_timeout(12s) + TCP_USER_TIMEOUT(15s) from
+    // `build_mobile_http_builder()` instead of a hard total-body `.timeout(18s)`, so slow-but-
+    // active 4G/5G audio chunks and offline downloads are never aborted mid-body!
     build_mobile_http_builder()
-        .timeout(Duration::from_secs(18))
-        .user_agent("Musik/0.1.5 (Android)")
+        .user_agent("Musik/0.1.6 (Android)")
         .build()
         .map_err(|e| format!("HTTP client init failed: {e}"))
 }
@@ -184,6 +187,11 @@ impl MusikAndroidEngine {
             guard.lyrics = new_lyrics;
         }
         self.proxy.replace_http(http);
+        // GoogleVideo URLs are IP-bound; drop ephemeral stream_cache rows asynchronously on reset
+        let store = self.store.clone();
+        self.rt.spawn(async move {
+            let _ = store.clear_stream_cache().await;
+        });
         info!("Reset Rust HTTP/RustyPipe/RangeProxy sockets");
         Ok(())
     }
@@ -381,6 +389,10 @@ impl MusikAndroidEngine {
                     .get("prefer_mp4")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                let warm_chunk0 = args
+                    .get("warm_chunk0")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(!prefer_mp4);
                 if id.is_empty() {
                     return err_json("Missing track_id");
                 }
@@ -397,7 +409,14 @@ impl MusikAndroidEngine {
                 let cached_ok = if !bypass_cache
                     && let Ok(Some(cached)) = self.store.get_cached_stream(track_id.clone()).await
                 {
-                    if !prefer_mp4 || cached.mime.contains("mp4") || cached.mime.contains("m4a") {
+                    let adaptive_blocked =
+                        self.yt().is_adaptive_po_backed_off() && !cached.mime.contains("(demux)");
+                    if adaptive_blocked {
+                        None
+                    } else if !prefer_mp4
+                        || cached.mime.contains("mp4")
+                        || cached.mime.contains("m4a")
+                    {
                         Some(cached)
                     } else {
                         None
@@ -411,7 +430,13 @@ impl MusikAndroidEngine {
                 } else {
                     let first = self
                         .yt()
-                        .resolve_stream_with_options(&track_id, quality, false, prefer_mp4)
+                        .resolve_stream_with_mode(
+                            &track_id,
+                            quality,
+                            false,
+                            prefer_mp4,
+                            bypass_cache,
+                        )
                         .await;
                     let resolved = match first {
                         Ok(outcome) => Ok(outcome),
@@ -423,7 +448,13 @@ impl MusikAndroidEngine {
                             );
                             let _ = self.reset_network();
                             self.yt()
-                                .resolve_stream_with_options(&track_id, quality, false, prefer_mp4)
+                                .resolve_stream_with_mode(
+                                    &track_id,
+                                    quality,
+                                    false,
+                                    prefer_mp4,
+                                    bypass_cache,
+                                )
                                 .await
                         }
                         Err(e) => Err(e),
@@ -441,11 +472,16 @@ impl MusikAndroidEngine {
 
                 let play_url = self
                     .proxy
-                    .register(&stream)
+                    .register_with_warmup(&stream, warm_chunk0)
                     .unwrap_or_else(|| stream.url.clone());
 
-                // Reclaim temporary OXC/QuickJS parser pages back to Android Scudo immediately
-                purge_native_heap();
+                // Only schedule an off-critical-path Scudo heap purge if L2 JS deobfuscation ran
+                if matches!(stream.source, ExtractSource::RustyPipeL2(_)) {
+                    self.rt.spawn(async {
+                        tokio::time::sleep(Duration::from_millis(1500)).await;
+                        purge_native_heap();
+                    });
+                }
 
                 ok_json(json!({
                     "play_url": play_url,
@@ -646,6 +682,7 @@ impl MusikAndroidEngine {
                 }
             }
             "trim_memory" => {
+                self.proxy.clear_warm_buffers();
                 let _ = self.store.shrink_memory().await;
                 purge_native_heap();
                 ok_json(true)
