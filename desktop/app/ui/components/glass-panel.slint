@@ -104,8 +104,11 @@ export component PrimaryButton inherits Rectangle {
     callback clicked();
 
     height: 36px;
-    min-width: 104px;
+    horizontal-stretch: 0;
+    min-width: max(104px, content.preferred-width);
+    preferred-width: max(104px, content.preferred-width);
     border-radius: Theme.radius-pill;
+    clip: true;
     background: !enabled ? Theme.surface-1
               : ta.pressed ? Theme.accent.darker(0.18)
               : ta.has-hover ? Theme.accent.brighter(0.08)
@@ -135,7 +138,7 @@ export component PrimaryButton inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    HorizontalLayout {
+    content := HorizontalLayout {
         padding-left: Theme.sp-4;
         padding-right: Theme.sp-4;
         spacing: Theme.sp-2;
@@ -165,7 +168,11 @@ export component PillButton inherits Rectangle {
     callback clicked();
 
     height: 32px;
+    horizontal-stretch: 0;
+    min-width: content.preferred-width;
+    preferred-width: content.preferred-width;
     border-radius: Theme.radius-pill;
+    clip: true;
     background: selected ? Theme.accent
               : ta.pressed ? Theme.surface-3
               : ta.has-hover ? Theme.surface-2
@@ -184,7 +191,7 @@ export component PillButton inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    HorizontalLayout {
+    content := HorizontalLayout {
         padding-left: Theme.sp-3;
         padding-right: Theme.sp-3;
         spacing: 6px;

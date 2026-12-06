@@ -835,11 +835,26 @@ impl UiBridge {
                 ui.set_toast_visible(true);
                 let app_w = self.app.clone();
                 self.toast_timer
-                    .start(TimerMode::SingleShot, Duration::from_secs(3), move || {
+                    .start(TimerMode::SingleShot, Duration::from_secs(4), move || {
                         if let Some(a) = app_w.upgrade() {
                             a.global::<AppUi>().set_toast_visible(false);
                         }
                     });
+            }
+            UiPatch::ImportProgress {
+                active,
+                done,
+                total,
+                label,
+            } => {
+                let st = app.global::<SettingsState>();
+                st.set_import_active(active);
+                st.set_import_done(done as i32);
+                st.set_import_total(total as i32);
+                st.set_import_status(label.into());
+                if !active && done > 0 && done >= total {
+                    st.set_import_url("".into());
+                }
             }
             UiPatch::SleepTimer {
                 active,

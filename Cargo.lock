@@ -2102,6 +2102,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "directories",
+ "flate2",
  "glassmusic-core",
  "image",
  "lru",
@@ -3764,6 +3765,7 @@ dependencies = [
 name = "musik-android-ffi"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "glassmusic-core",
  "glassmusic-lyrics",
  "glassmusic-store",

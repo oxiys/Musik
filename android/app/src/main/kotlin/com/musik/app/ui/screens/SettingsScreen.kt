@@ -1,10 +1,8 @@
 package com.musik.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,26 +12,32 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.musik.app.R
 import com.musik.app.data.AppSettingsUi
 import com.musik.app.data.DownloadedTrack
+import com.musik.app.data.ImportProgressUi
 import com.musik.app.ui.components.MusikIcons
 import com.musik.app.ui.theme.MusikColors
 import java.util.Locale
@@ -51,25 +56,36 @@ import java.util.Locale
 fun SettingsScreen(
     settings: AppSettingsUi,
     downloads: Map<String, DownloadedTrack>,
+    importProgress: ImportProgressUi,
     lyricsOffsetMs: Int,
     pcConnected: Boolean,
     pcDeviceName: String,
     overlayGranted: Boolean,
-    onBack: () -> Unit,
     onPickDownloadFolder: () -> Unit,
     onResetDownloadFolder: () -> Unit,
     onClearCaches: () -> Unit,
+    onImportFile: (Boolean) -> Unit,
+    onImportUrl: (String, Boolean) -> Unit,
+    onExportLibrary: () -> Unit,
     onSetDataSaver: (Boolean) -> Unit,
     onSetAudioOnlyRadio: (Boolean) -> Unit,
     onSetSleepTimer: (Int) -> Unit,
     onAdjustLyricsOffset: (Int) -> Unit,
+    onSetDynamicIslandEnabled: (Boolean) -> Unit,
     onRequestOverlay: () -> Unit,
     onOpenConnect: () -> Unit,
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-
-    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    var importIntoFavorites by remember { mutableStateOf(false) }
+    var linkDialogOpen by remember { mutableStateOf(false) }
+    var linkInput by remember { mutableStateOf("") }
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "0.1.6" }
+    }
 
     val totalDownloadedMb = remember(downloads) {
         val bytes = downloads.values.sumOf { it.sizeBytes }
@@ -79,28 +95,14 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MusikColors.BgBase)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            )
             .statusBarsPadding(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = MusikIcons.Back,
-                    contentDescription = stringResource(R.string.back),
-                    tint = MusikColors.Text1,
-                )
-            }
-            Spacer(Modifier.width(4.dp))
             Text(
                 text = stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -206,6 +208,105 @@ fun SettingsScreen(
                             accent = accent,
                             onClick = onClearCaches,
                         )
+                    }
+                }
+            }
+
+            // Import & Backup (SimpMusic, Metrolist, InnerTune, OuterTune, RiMusic, Spotify, YouTube Music, Musik JSON)
+            item {
+                SettingsSectionCard(title = stringResource(R.string.settings_import_section)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_import_file_title),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MusikColors.Text1,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_import_file_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MusikColors.Text2,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsPillButton(
+                                label = stringResource(R.string.settings_import_file_btn),
+                                selected = true,
+                                accent = accent,
+                                onClick = { if (!importProgress.active) onImportFile(importIntoFavorites) },
+                            )
+                            SettingsPillButton(
+                                label = stringResource(R.string.settings_export_btn),
+                                selected = false,
+                                accent = accent,
+                                onClick = onExportLibrary,
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MusikColors.Stroke)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_import_link_title),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MusikColors.Text1,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_import_link_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MusikColors.Text2,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsPillButton(
+                                label = stringResource(R.string.settings_import_dest_playlist),
+                                selected = !importIntoFavorites,
+                                accent = accent,
+                                onClick = { importIntoFavorites = false },
+                            )
+                            SettingsPillButton(
+                                label = stringResource(R.string.settings_import_dest_favorites),
+                                selected = importIntoFavorites,
+                                accent = accent,
+                                onClick = { importIntoFavorites = true },
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsPillButton(
+                                label = stringResource(R.string.settings_import_link_btn),
+                                selected = true,
+                                accent = accent,
+                                onClick = { if (!importProgress.active) linkDialogOpen = true },
+                            )
+                        }
+                    }
+
+                    if (importProgress.active) {
+                        HorizontalDivider(color = MusikColors.Stroke)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = importProgress.label.ifBlank { stringResource(R.string.settings_importing) },
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (importProgress.total > 0) {
+                                LinearProgressIndicator(
+                                    progress = {
+                                        (importProgress.done.toFloat() / importProgress.total.toFloat())
+                                            .coerceIn(0f, 1f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                                    color = accent,
+                                    trackColor = MusikColors.Surface1,
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                                    color = accent,
+                                    trackColor = MusikColors.Surface1,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -358,39 +459,54 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MusikColors.Stroke)
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onRequestOverlay),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text(
-                                text = stringResource(R.string.settings_island_title),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MusikColors.Text1,
-                            )
-                            Text(
-                                text = if (overlayGranted) {
-                                    stringResource(R.string.settings_island_active)
-                                } else {
-                                    stringResource(R.string.settings_island_prompt)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = stringResource(R.string.settings_island_title),
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MusikColors.Text1,
+                                )
+                                Text(
+                                    text = when {
+                                        !settings.dynamicIslandEnabled -> stringResource(R.string.settings_island_disabled)
+                                        overlayGranted -> stringResource(R.string.settings_island_active)
+                                        else -> stringResource(R.string.settings_island_prompt)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (settings.dynamicIslandEnabled && overlayGranted) {
+                                        MusikColors.Green
+                                    } else {
+                                        MusikColors.Text2
+                                    },
+                                )
+                            }
+                            Switch(
+                                checked = settings.dynamicIslandEnabled,
+                                onCheckedChange = { enabled ->
+                                    onSetDynamicIslandEnabled(enabled)
+                                    if (enabled && !overlayGranted) {
+                                        onRequestOverlay()
+                                    }
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (overlayGranted) MusikColors.Green else MusikColors.Text2,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = accent,
+                                ),
                             )
                         }
-                        SettingsPillButton(
-                            label = if (overlayGranted) {
-                                stringResource(R.string.active_check)
-                            } else {
-                                stringResource(R.string.enable)
-                            },
-                            selected = overlayGranted,
-                            accent = if (overlayGranted) MusikColors.Green else accent,
-                            onClick = onRequestOverlay,
-                        )
+                        if (settings.dynamicIslandEnabled && !overlayGranted) {
+                            SettingsPillButton(
+                                label = stringResource(R.string.settings_island_grant_btn),
+                                selected = true,
+                                accent = accent,
+                                onClick = onRequestOverlay,
+                            )
+                        }
                     }
 
                     HorizontalDivider(color = MusikColors.Stroke)
@@ -413,7 +529,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = stringResource(R.string.settings_version, "0.1.4"),
+                            text = stringResource(R.string.settings_version, appVersion),
                             style = MaterialTheme.typography.labelSmall,
                             color = MusikColors.Text3,
                         )
@@ -421,6 +537,79 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (linkDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { linkDialogOpen = false },
+            containerColor = MusikColors.SurfaceRaised,
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_import_link_title),
+                    color = MusikColors.Text1,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_import_link_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MusikColors.Text2,
+                    )
+                    OutlinedTextField(
+                        value = linkInput,
+                        onValueChange = { linkInput = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.settings_import_link_placeholder),
+                                color = MusikColors.Text3,
+                                fontSize = 13.sp,
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsPillButton(
+                            label = stringResource(R.string.settings_import_dest_playlist),
+                            selected = !importIntoFavorites,
+                            accent = accent,
+                            onClick = { importIntoFavorites = false },
+                        )
+                        SettingsPillButton(
+                            label = stringResource(R.string.settings_import_dest_favorites),
+                            selected = importIntoFavorites,
+                            accent = accent,
+                            onClick = { importIntoFavorites = true },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cleaned = linkInput.trim()
+                        if (cleaned.isNotEmpty()) {
+                            linkDialogOpen = false
+                            linkInput = ""
+                            onImportUrl(cleaned, importIntoFavorites)
+                        }
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_import_action),
+                        color = accent,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { linkDialogOpen = false }) {
+                    Text(text = stringResource(R.string.cancel), color = MusikColors.Text2)
+                }
+            },
+        )
     }
 }
 

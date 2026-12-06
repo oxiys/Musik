@@ -5,6 +5,7 @@
     <string name="nav_home">Home</string>
     <string name="nav_search">Cerca</string>
     <string name="nav_library">Libreria</string>
+    <string name="nav_settings">Impostazioni</string>
     <string name="nav_connect">Connect</string>
 
     <!-- Azioni e label comuni -->
@@ -151,11 +152,32 @@
     <string name="settings_connect_overlay_section">Connect e sistema</string>
     <string name="settings_island_title">Dynamic Island fuori dall\'app</string>
     <string name="settings_island_active">Attiva: compare brevemente quando esci dall\'app o al cambio traccia</string>
+    <string name="settings_island_disabled">Disattivata: la Dynamic Island non verrà mostrata</string>
     <string name="settings_island_prompt">Consenti sovrapposizione per vederla anche su altre app</string>
+    <string name="settings_island_grant_btn">Consenti sovrapposizione</string>
     <string name="settings_open_connect">Apri Musik Connect</string>
     <string name="settings_language">Lingua</string>
     <string name="settings_language_auto">Automatica (Sistema: %1$s)</string>
     <string name="settings_version">Versione %1$s</string>
+    <string name="settings_import_section">Importazione e backup</string>
+    <string name="settings_import_file_title">Importa da file</string>
+    <string name="settings_import_file_desc">Auto-rileva SimpMusic, Metrolist, InnerTune, OuterTune (.backup), RiMusic / ViMusic (.db), Spotify CSV (Exportify), .m3u e Musik (.json).</string>
+    <string name="settings_import_file_btn">Scegli file</string>
+    <string name="settings_export_btn">Esporta JSON</string>
+    <string name="settings_import_link_title">Importa da link</string>
+    <string name="settings_import_link_desc">Incolla il link pubblico di una playlist/album Spotify (senza login) o di una playlist YouTube Music.</string>
+    <string name="settings_import_link_btn">Incolla link</string>
+    <string name="settings_import_link_placeholder">https://open.spotify.com/playlist/…</string>
+    <string name="settings_import_dest_playlist">Come playlist</string>
+    <string name="settings_import_dest_favorites">Nei Preferiti</string>
+    <string name="settings_import_action">Importa</string>
+    <string name="settings_importing">Importazione…</string>
+    <string name="import_done_summary">Importato da %1$s: %2$s</string>
+    <string name="import_nothing_new">nessun nuovo elemento (già presenti)</string>
+    <string name="import_unresolved_suffix"> (%1$d non trovati)</string>
+    <string name="import_failed">Importazione fallita: %1$s</string>
+    <string name="export_success">Backup libreria esportato</string>
+    <string name="export_failed">Esportazione fallita: %1$s</string>
     <string name="stream_load_error">Impossibile caricare lo stream audio</string>
     <string name="playback_error">Errore riproduzione: %1$s</string>
     <string name="download_failed">Download fallito: %1$s</string>

@@ -13,6 +13,7 @@ glassmusic-core.workspace = true
 glassmusic-yt.workspace = true
 glassmusic-lyrics.workspace = true
 glassmusic-store.workspace = true
+chrono.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

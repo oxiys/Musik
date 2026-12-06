@@ -114,6 +114,14 @@ export global SettingsState {
     in-out property <image> remote-qr;
     in-out property <bool> remote-has-qr: false;
 
+    // Universal Library Import (SimpMusic, Metrolist, RiMusic, Spotify, YouTube Music, CSV, M3U, JSON)
+    in-out property <bool> import-active: false;
+    in-out property <int> import-done: 0;
+    in-out property <int> import-total: 0;
+    in-out property <string> import-status: "";
+    in-out property <bool> import-into-favorites: false;
+    in-out property <string> import-url: "";
+
     callback apply-theme-mode(int);
     callback apply-accent-mode(int);
     callback apply-cover-intensity(int);
@@ -133,6 +141,8 @@ export global SettingsState {
     callback vacuum-database();
     callback export-library();
     callback import-library();
+    callback import-file(bool);
+    callback import-url-submitted(string, bool);
     callback run-health-check();
     callback open-logs-folder();
 }

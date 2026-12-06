@@ -3,6 +3,7 @@ package com.musik.app.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.musik.app.MusikApplication
@@ -14,6 +15,8 @@ import com.musik.app.data.AlbumDetail
 import com.musik.app.data.AppSettingsUi
 import com.musik.app.data.ArtistDetail
 import com.musik.app.data.DownloadedTrack
+import com.musik.app.data.ImportProgressUi
+import com.musik.app.data.ImportSummaryUi
 import com.musik.app.data.LocalPlaylist
 import com.musik.app.data.MusikRepository
 import com.musik.app.data.PlaylistDetail
@@ -26,13 +29,17 @@ import com.musik.app.data.Track
 import com.musik.app.data.computeInlineCompletionSuffix
 import com.musik.app.playback.LocalPlaybackState
 import com.musik.app.playback.PlaybackManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 sealed class DetailDestination {
     data class Album(val id: String) : DetailDestination()
@@ -58,7 +65,7 @@ data class MusikUiState(
     val engineReady: Boolean = false,
     val engineError: String? = null,
     val nowPlayingOpen: Boolean = false,
-    val settingsOpen: Boolean = false,
+    val connectOpen: Boolean = false,
     val toast: String? = null,
 
     // Home & Explore
@@ -91,6 +98,9 @@ data class MusikUiState(
 
     // Detail overlay
     val detail: DetailUiState = DetailUiState(),
+
+    // Library Import progress
+    val importProgress: ImportProgressUi = ImportProgressUi(),
 )
 
 class MusikViewModel(application: Application) : AndroidViewModel(application) {
@@ -153,7 +163,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: String) {
-        _ui.update { it.copy(activeTab = tab, detail = DetailUiState(), settingsOpen = false) }
+        _ui.update { it.copy(activeTab = tab, detail = DetailUiState(), connectOpen = false) }
         when (tab) {
             "library" -> refreshLibrary()
             "search" -> {
@@ -572,7 +582,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     fun handoffPhoneToPc() {
         val cur = playbackState.value.currentTrack ?: return
         if (!connectState.value.isConnected) {
-            selectTab("connect")
+            _ui.update { it.copy(nowPlayingOpen = false, connectOpen = true) }
             return
         }
         playback.pause()
@@ -587,8 +597,15 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(nowPlayingOpen = true) }
     }
 
-    fun openSettings(open: Boolean) {
-        _ui.update { it.copy(settingsOpen = open) }
+    fun openConnect(open: Boolean) {
+        _ui.update { it.copy(connectOpen = open) }
+    }
+
+    fun setDynamicIslandEnabled(enabled: Boolean) {
+        app.settingsStore.setDynamicIslandEnabled(enabled)
+        if (!enabled) {
+            app.onDismissBackgroundIsland?.invoke()
+        }
     }
 
     fun setDataSaver(enabled: Boolean) {
@@ -619,6 +636,139 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCaches() {
         app.clearImageCaches()
     }
+
+    fun exportLibraryToUri(uri: Uri) {
+        viewModelScope.launch {
+            MusikNative.ensureInitialized(app)
+            repo.exportLibraryJson()
+                .onSuccess { jsonStr ->
+                    val written = runCatching {
+                        withContext(Dispatchers.IO) {
+                            app.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(jsonStr.toByteArray(Charsets.UTF_8))
+                                out.flush()
+                            } ?: error("Cannot open output stream")
+                        }
+                    }
+                    written
+                        .onSuccess { showToast(app.getString(R.string.export_success)) }
+                        .onFailure { e -> showToast(app.getString(R.string.export_failed, e.message ?: "error")) }
+                }
+                .onFailure { e ->
+                    showToast(app.getString(R.string.export_failed, e.message ?: "error"))
+                }
+        }
+    }
+
+    fun importLibraryFromUri(uri: Uri, intoFavorites: Boolean) {
+        if (_ui.value.importProgress.active) return
+        viewModelScope.launch {
+            MusikNative.ensureInitialized(app)
+            val displayName = queryDisplayName(uri) ?: "backup"
+            _ui.update {
+                it.copy(
+                    importProgress = ImportProgressUi(
+                        active = true,
+                        done = 0,
+                        total = 0,
+                        label = app.getString(R.string.settings_importing),
+                    ),
+                )
+            }
+            val tmpFile = File(app.cacheDir, "import-${System.currentTimeMillis()}.tmp")
+            val pollJob = launch {
+                while (isActive) {
+                    delay(250L)
+                    repo.importProgress().onSuccess { prog ->
+                        if (prog.active) {
+                            _ui.update { it.copy(importProgress = prog) }
+                        }
+                    }
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        tmpFile.outputStream().use { out -> input.copyTo(out) }
+                    } ?: error("Cannot read selected file")
+                }
+                val res = repo.importFile(tmpFile.absolutePath, displayName, intoFavorites)
+                handleImportResult(res)
+            } catch (err: Throwable) {
+                showToast(app.getString(R.string.import_failed, (err.message ?: "error").take(72)))
+            } finally {
+                pollJob.cancel()
+                runCatching { tmpFile.delete() }
+                _ui.update { it.copy(importProgress = ImportProgressUi()) }
+            }
+        }
+    }
+
+    fun importLibraryFromUrl(rawUrl: String, intoFavorites: Boolean) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank() || _ui.value.importProgress.active) return
+        viewModelScope.launch {
+            MusikNative.ensureInitialized(app)
+            _ui.update {
+                it.copy(
+                    importProgress = ImportProgressUi(
+                        active = true,
+                        done = 0,
+                        total = 0,
+                        label = app.getString(R.string.settings_importing),
+                    ),
+                )
+            }
+            val pollJob = launch {
+                while (isActive) {
+                    delay(250L)
+                    repo.importProgress().onSuccess { prog ->
+                        if (prog.active) {
+                            _ui.update { it.copy(importProgress = prog) }
+                        }
+                    }
+                }
+            }
+            try {
+                val res = repo.importUrl(trimmed, intoFavorites)
+                handleImportResult(res)
+            } finally {
+                pollJob.cancel()
+                _ui.update { it.copy(importProgress = ImportProgressUi()) }
+            }
+        }
+    }
+
+    private fun handleImportResult(res: Result<ImportSummaryUi>) {
+        res.onSuccess { s ->
+            refreshLibrary()
+            val parts = buildList {
+                if (s.likedAdded > 0) add("${s.likedAdded} ${app.getString(R.string.favorites_title)}")
+                if (s.playlistsAdded > 0) add(app.getString(R.string.playlists_count, s.playlistsAdded))
+                if (s.playlistTracksAdded > 0) add(app.getString(R.string.tracks_count, s.playlistTracksAdded))
+                if (s.savedCollectionsAdded > 0) add(app.getString(R.string.collections_count, s.savedCollectionsAdded))
+            }
+            val body = if (parts.isEmpty()) {
+                app.getString(R.string.import_nothing_new)
+            } else {
+                parts.joinToString(", ")
+            }
+            val suffix = if (s.unresolvedCount > 0) {
+                app.getString(R.string.import_unresolved_suffix, s.unresolvedCount)
+            } else {
+                ""
+            }
+            showToast(app.getString(R.string.import_done_summary, s.sourceLabel, body) + suffix)
+        }.onFailure { err ->
+            showToast(app.getString(R.string.import_failed, (err.message ?: "error").take(72)))
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 
     fun toggleDownload(track: Track) {
         viewModelScope.launch {

@@ -472,14 +472,14 @@ export component SettingsPage inherits Rectangle {
                 }
             }
 
-            // Libreria & Archiviazione
+            // Libreria, Importazione & Backup
             GlassPanel {
                 VerticalLayout {
                     padding: Theme.sp-4;
                     spacing: Theme.sp-4;
 
                     Text {
-                        text: "Libreria e archiviazione";
+                        text: "Libreria, importazione e backup";
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -487,12 +487,132 @@ export component SettingsPage inherits Rectangle {
                     }
 
                     SettingRow {
-                        label: "Backup locale libreria (JSON)";
-                        description: "Esporta o importa Mi piace, playlist locali e raccolte salvate.";
+                        label: "Importa da file o esporta backup";
+                        description: "Auto-rileva SimpMusic / Metrolist / InnerTune / OuterTune (.backup), RiMusic / ViMusic (.db), Spotify CSV (Exportify), .m3u e Musik (.json).";
                         HorizontalLayout {
                             spacing: Theme.sp-2;
-                            PillButton { label: "Esporta JSON"; icon: "download"; clicked => { SettingsState.export-library(); } }
-                            PillButton { label: "Importa JSON"; icon: "upload"; clicked => { SettingsState.import-library(); } }
+                            PrimaryButton {
+                                y: (parent.height - self.height) / 2;
+                                label: "Importa file";
+                                icon: "upload";
+                                clicked => { SettingsState.import-file(SettingsState.import-into-favorites); }
+                            }
+                            PillButton {
+                                y: (parent.height - self.height) / 2;
+                                label: "Esporta JSON";
+                                icon: "download";
+                                clicked => { SettingsState.export-library(); }
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    VerticalLayout {
+                        spacing: Theme.sp-2;
+
+                        SettingRow {
+                            label: "Importa da link Spotify o YouTube Music";
+                            description: "Incolla l'URL pubblico di una playlist o album Spotify (senza login) oppure di una playlist YouTube Music.";
+                            HorizontalLayout {
+                                spacing: 6px;
+                                PillButton {
+                                    label: "Playlist";
+                                    selected: !SettingsState.import-into-favorites;
+                                    clicked => { SettingsState.import-into-favorites = false; }
+                                }
+                                PillButton {
+                                    label: "Mi piace";
+                                    selected: SettingsState.import-into-favorites;
+                                    clicked => { SettingsState.import-into-favorites = true; }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 36px;
+                                border-radius: Theme.radius-s;
+                                background: Theme.surface-1;
+                                border-width: 1px;
+                                border-color: import-url-input.has-focus ? Theme.accent : Theme.stroke;
+
+                                if SettingsState.import-url == "" : Text {
+                                    x: 12px;
+                                    y: 0px;
+                                    width: parent.width - 24px;
+                                    height: 100%;
+                                    text: "https://open.spotify.com/playlist/... oppure https://music.youtube.com/playlist?list=...";
+                                    font-family: Theme.font-sans;
+                                    font-size: Theme.caption;
+                                    color: Theme.text-3;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                import-url-input := TextInput {
+                                    x: 12px;
+                                    y: 0px;
+                                    width: parent.width - 24px;
+                                    height: 100%;
+                                    text <=> SettingsState.import-url;
+                                    font-family: Theme.font-sans;
+                                    font-size: Theme.body;
+                                    color: Theme.text-1;
+                                    selection-background-color: Theme.accent.transparentize(0.6);
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    accepted => {
+                                        if SettingsState.import-url != "" && !SettingsState.import-active {
+                                            SettingsState.import-url-submitted(SettingsState.import-url, SettingsState.import-into-favorites);
+                                        }
+                                    }
+                                }
+                            }
+
+                            PrimaryButton {
+                                label: SettingsState.import-active ? "Importazione…" : "Importa link";
+                                icon: "link";
+                                clicked => {
+                                    if SettingsState.import-url != "" && !SettingsState.import-active {
+                                        SettingsState.import-url-submitted(SettingsState.import-url, SettingsState.import-into-favorites);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if SettingsState.import-active : VerticalLayout {
+                        spacing: 6px;
+
+                        Text {
+                            text: SettingsState.import-status;
+                            font-family: Theme.font-sans;
+                            font-size: Theme.caption;
+                            font-weight: 600;
+                            color: Theme.accent;
+                            overflow: elide;
+                        }
+
+                        Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.surface-2;
+                            clip: true;
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                height: parent.height;
+                                width: SettingsState.import-total > 0
+                                    ? parent.width * (SettingsState.import-done / SettingsState.import-total)
+                                    : parent.width * 0.25;
+                                border-radius: 2px;
+                                background: Theme.accent;
+                            }
                         }
                     }
 

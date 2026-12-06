@@ -145,6 +145,11 @@ test smoke_tests::smoke_download_prefer_mp4_via_proxy ... ok
 - **Instant autocomplete**: 120 ms debounced YouTube Music suggestions with continuous inline ghost completion (`Tab` / `→` to accept on Desktop, arrow chip on Android) and 260 ms live search results as you type.
 - **Zero-friction idle view**: displays persistent recent search chips (removable individually or cleared in one click) alongside recently played tracks, filter pills (`All`, `Songs`, `Albums`, `Artists`, `Playlists`, `Videos`), and `Top Result` cards.
 
+### Universal Library Import & Portable Backup (Desktop & Android)
+- **One-click offline import (auto-detected)**: reads backups directly from **SimpMusic** (`.backup` ZIP / SQLite), **Metrolist / InnerTune / OuterTune** (`.backup` ZIP / `song.db`), **RiMusic / ViMusic / Kreate** (`.db`), and **Musik** (`.json` / `.db`), importing Favorites, local playlists, and saved collections in `< 0.2 s` with automatic deduplication.
+- **Spotify & YouTube Music import (zero login / zero API keys)**: paste a public Spotify playlist/album/track link (or import **Exportify CSV**, **Spotify Privacy JSON**, or **`.m3u` / `.m3u8`** playlists) to match tracks concurrently on YouTube Music with live progress tracking, or paste any YouTube Music playlist link for instant exact import.
+- **Portable JSON export**: export and sync your entire Musik library seamlessly between Windows 11 and Android.
+
 ### Refined Windows 11 Desktop Experience
 - **Apple-inspired native UI**: bundled **Inter v4.1**, collapsible sidebar (`240 px` ↔ `72 px` icon rail), cover-reactive OKLCH accents, and active magnification on navigation items and karaoke lyrics.
 - **Floating Dynamic Island**: liquid-glass pill anchored at the top-center of your monitor that morphs smoothly across *Compact*, *Peek*, and *Expanded* states with animated waveform bars and pixel-accurate hit regions.
@@ -153,7 +158,7 @@ test smoke_tests::smoke_download_prefer_mp4_via_proxy ... ok
 ### Native Android Client (`arm64-v8a`)
 - **Shared Rust core via JNI (`libmusik_core.so`)**: 16 KB page-aligned native library with 2 Tokio workers + up to 16 idle-expiring blocking threads for resilient 4G/5G DNS, HTTP/1.1 + `TCP_USER_TIMEOUT` sockets, and automatic network-change socket & cache reset (`ConnectivityManager.NetworkCallback`).
 - **Fast Media3/ExoPlayer playback**: `300 ms` start buffer (`bufferForPlaybackMs`), hardware audio offload, and 48 MB flash `SimpleCache` for instant replays.
-- **Bento Library & Gesture Polish**: pure Bento hub (*Favorites*, *Most Played*, *Recent*, *New Playlist*, *Downloaded*, plus local playlists), horizontal swipe-to-delete animations, scrolling marquee titles, In-App Settings (*High* / *Data saver*, audio-only radio, sleep timer, global lyrics offset, cache clear), automatic `EN`/`IT` localization, and background-only **Dynamic Island** overlay (`SYSTEM_ALERT_WINDOW`).
+- **Bento Library, Navigation & Dynamic Island**: pure Bento hub (*Favorites*, *Most Played*, *Recent*, *New Playlist*, *Downloaded*, plus local playlists), horizontal swipe-to-delete animations, scrolling marquee titles, dedicated bottom-bar **Settings** tab (with gear icon, audio quality, audio-only radio, sleep timer, global lyrics offset, cache clear, **Dynamic Island ON/OFF switch**, and **Import & Backup**), top-right **Musik Connect** shortcut with live status dot, automatic `EN`/`IT` localization, and a background **Dynamic Island** overlay (`SYSTEM_ALERT_WINDOW`) showing animated waves while playing and a clean Stop badge when paused.
 
 ### Multi-Provider Synchronized Karaoke Lyrics
 - Automatically resolves line-synced lyrics across **YouTube Music (LyricFind / Musixmatch)**, **SimpMusic**, **BetterLyrics (Apple Music TTML)**, **LRCLIB**, and manual YouTube timed captions.
@@ -171,9 +176,9 @@ test smoke_tests::smoke_download_prefer_mp4_via_proxy ... ok
 Musik/
 ├── crates/                     # Cross-platform shared Rust engine
 │   ├── core/                   # Domain models, QueueManager, OKLCH color & backdrop math, Command/UiPatch
-│   ├── yt/                     # YouTube Music catalog, PO-aware 3-tier stream resolver & RangeProxy
+│   ├── yt/                     # YouTube Music catalog, PO-aware 3-tier stream resolver, RangeProxy & Spotify/YT importer
 │   ├── lyrics/                 # 5-provider synced/plain lyrics client & LRC/TTML/XML parsers
-│   ├── store/                  # SQLite (WAL) local library, playlists, stream/lyrics cache & LRU ImageCache
+│   ├── store/                  # SQLite (WAL) library, multi-app backup importer (ZIP/SQLite/CSV/M3U/JSON) & LRU ImageCache
 │   ├── connect/                # Musik Connect Axum HTTP/WS server, protocol v1, LAN discovery & QR renderer
 │   └── android-ffi/            # Thin JNI bridge (libmusik_core.so, arm64-v8a, 16 KB aligned, 2-worker Tokio)
 ├── desktop/                    # Windows 11 native application

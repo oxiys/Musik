@@ -54,7 +54,7 @@ fun HomeScreen(
     onSetFeedMode: (Int) -> Unit,
     onRefresh: () -> Unit,
     onOpenItem: (ShelfItemUi) -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenConnect: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -92,11 +92,11 @@ fun HomeScreen(
             )
 
             Box {
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onOpenConnect, modifier = Modifier.size(36.dp)) {
                     Icon(
-                        imageVector = MusikIcons.Settings,
-                        contentDescription = stringResource(R.string.settings_desc),
-                        tint = MusikColors.Text1,
+                        imageVector = MusikIcons.Connect,
+                        contentDescription = stringResource(R.string.connect_title),
+                        tint = if (pcConnected) accent else MusikColors.Text1,
                         modifier = Modifier.size(21.dp),
                     )
                 }

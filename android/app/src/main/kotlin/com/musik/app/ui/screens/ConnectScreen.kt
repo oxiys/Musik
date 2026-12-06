@@ -1,8 +1,10 @@
 package com.musik.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,8 +63,7 @@ fun ConnectScreen(
     connectState: ConnectUiState,
     connect: MusikConnectClient,
     hasPhoneTrack: Boolean,
-    overlayGranted: Boolean,
-    onRequestOverlay: () -> Unit,
+    onBack: () -> Unit,
     onScanQr: () -> Unit,
     onHandoffPcToPhone: () -> Unit,
     onHandoffPhoneToPc: () -> Unit,
@@ -72,18 +73,34 @@ fun ConnectScreen(
     var manualUrl by remember { mutableStateOf("") }
     var subTab by remember { mutableIntStateOf(0) } // 0 = Telecomando, 1 = Testi PC, 2 = Coda PC
 
+    BackHandler(onBack = onBack)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MusikColors.BgBase)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
             .statusBarsPadding(),
     ) {
-        // Header
+        // Header with Back button (Connect opens from Home top-right & Settings)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = MusikIcons.Back,
+                    contentDescription = stringResource(R.string.back),
+                    tint = MusikColors.Text1,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.connect_title),
@@ -233,14 +250,6 @@ fun ConnectScreen(
                             Text(stringResource(R.string.connect_manually), color = MusikColors.Text1, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                }
-
-                item {
-                    DynamicIslandOverlayCard(
-                        overlayGranted = overlayGranted,
-                        accent = accent,
-                        onRequestOverlay = onRequestOverlay,
-                    )
                 }
             }
         } else {
@@ -452,14 +461,6 @@ fun ConnectScreen(
                                 }
                             }
                         }
-
-                        item {
-                            DynamicIslandOverlayCard(
-                                overlayGranted = overlayGranted,
-                                accent = accent,
-                                onRequestOverlay = onRequestOverlay,
-                            )
-                        }
                     }
                 }
                 1 -> {
@@ -519,61 +520,6 @@ fun ConnectScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DynamicIslandOverlayCard(
-    overlayGranted: Boolean,
-    accent: Color,
-    onRequestOverlay: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MusikColors.SurfacePanel)
-            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(18.dp))
-            .clickable(onClick = onRequestOverlay)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.settings_island_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MusikColors.Text1,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (overlayGranted) {
-                    stringResource(R.string.settings_island_active)
-                } else {
-                    stringResource(R.string.settings_island_prompt)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (overlayGranted) MusikColors.Green else MusikColors.Text2,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (overlayGranted) MusikColors.Green.copy(alpha = 0.16f) else accent.copy(alpha = 0.18f))
-                .border(
-                    1.dp,
-                    if (overlayGranted) MusikColors.Green.copy(alpha = 0.45f) else accent.copy(alpha = 0.5f),
-                    RoundedCornerShape(999.dp),
-                )
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            Text(
-                text = stringResource(if (overlayGranted) R.string.active_check else R.string.enable),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (overlayGranted) MusikColors.Green else accent,
-            )
         }
     }
 }

@@ -1,10 +1,11 @@
+use chrono::Utc;
 use glassmusic_core::{
-    AudioQuality, ExtractSource, LyricsKind, LyricsModel, SavedCollection, SearchFilter, Track,
-    TrackId,
+    AudioQuality, DirectLibraryImport, ExportedPlaylist, ExtractSource, ImportSummary, LyricsKind,
+    LyricsModel, PendingPlaylistImport, SavedCollection, SearchFilter, Track, TrackId,
 };
 use glassmusic_lyrics::{LyricsClient, parse_youtube_captions_xml};
-use glassmusic_store::Store;
-use glassmusic_yt::{Catalog, RangeProxy, YtClient, build_mobile_http_builder};
+use glassmusic_store::{ParsedImportSource, Store, parse_import_bytes};
+use glassmusic_yt::{Catalog, ExternalLinkImport, RangeProxy, YtClient, build_mobile_http_builder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,14 @@ struct NetworkClients {
     lyrics: LyricsClient,
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+struct ImportProgressState {
+    active: bool,
+    done: usize,
+    total: usize,
+    label: String,
+}
+
 pub struct MusikAndroidEngine {
     rt: Runtime,
     store: Store,
@@ -30,6 +39,7 @@ pub struct MusikAndroidEngine {
     proxy: RangeProxy,
     rp_dir: PathBuf,
     lang: String,
+    import_progress: Arc<RwLock<ImportProgressState>>,
 }
 
 fn build_android_http_client() -> Result<reqwest::Client, String> {
@@ -147,6 +157,7 @@ impl MusikAndroidEngine {
             proxy,
             rp_dir,
             lang: lang.to_owned(),
+            import_progress: Arc::new(RwLock::new(ImportProgressState::default())),
         })
     }
 
@@ -691,8 +702,186 @@ impl MusikAndroidEngine {
                 Ok(()) => ok_json(true),
                 Err(e) => err_json(e.to_string()),
             },
+            "export_library" => match self.store.export_library_json().await {
+                Ok(json_str) => ok_json(json_str),
+                Err(e) => err_json(e.to_string()),
+            },
+            "import_progress" => {
+                let snap = self
+                    .import_progress
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                ok_json(snap)
+            }
+            "import_file" => {
+                #[derive(Deserialize)]
+                struct Args {
+                    path: String,
+                    #[serde(default)]
+                    file_name: String,
+                    #[serde(default)]
+                    into_favorites: bool,
+                }
+                let Ok(a) = serde_json::from_value::<Args>(args) else {
+                    return err_json("Missing file path");
+                };
+                self.set_import_progress(true, 0, 0, format!("Reading {}…", a.file_name));
+                let res = self
+                    .run_import_file(&a.path, &a.file_name, a.into_favorites)
+                    .await;
+                self.set_import_progress(false, 0, 0, String::new());
+                match res {
+                    Ok(summary) => ok_json(summary),
+                    Err(e) => err_json(e),
+                }
+            }
+            "import_url" => {
+                #[derive(Deserialize)]
+                struct Args {
+                    url: String,
+                    #[serde(default)]
+                    into_favorites: bool,
+                }
+                let Ok(a) = serde_json::from_value::<Args>(args) else {
+                    return err_json("Missing url");
+                };
+                self.set_import_progress(true, 0, 0, String::from("Loading link…"));
+                let res = self.run_import_url(&a.url, a.into_favorites).await;
+                self.set_import_progress(false, 0, 0, String::new());
+                match res {
+                    Ok(summary) => ok_json(summary),
+                    Err(e) => err_json(e),
+                }
+            }
             _ => err_json(format!("Unknown method: {method}")),
         }
+    }
+
+    fn set_import_progress(&self, active: bool, done: usize, total: usize, label: String) {
+        if let Ok(mut g) = self.import_progress.write() {
+            g.active = active;
+            g.done = done;
+            g.total = total;
+            g.label = label;
+        }
+    }
+
+    async fn run_import_file(
+        &self,
+        path: &str,
+        file_name: &str,
+        into_favorites: bool,
+    ) -> Result<ImportSummary, String> {
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|e| format!("Cannot read file: {e}"))?;
+        let fname = (!file_name.trim().is_empty()).then(|| file_name.to_owned());
+        let parsed =
+            tokio::task::spawn_blocking(move || parse_import_bytes(&bytes, fname.as_deref()))
+                .await
+                .map_err(|e| e.to_string())??;
+
+        match parsed {
+            ParsedImportSource::Direct(direct) => self
+                .store
+                .apply_direct_import(direct)
+                .await
+                .map_err(|e| e.to_string()),
+            ParsedImportSource::NeedsSearch {
+                source_label,
+                playlists,
+            } => {
+                self.import_pending_playlists(source_label, playlists, into_favorites)
+                    .await
+            }
+        }
+    }
+
+    async fn run_import_url(
+        &self,
+        raw_url: &str,
+        into_favorites: bool,
+    ) -> Result<ImportSummary, String> {
+        let yt = self.yt();
+        let fetched = yt.fetch_external_link(raw_url, into_favorites).await?;
+        match fetched {
+            ExternalLinkImport::Direct(direct) => self
+                .store
+                .apply_direct_import(direct)
+                .await
+                .map_err(|e| e.to_string()),
+            ExternalLinkImport::Pending {
+                source_label,
+                playlist,
+            } => {
+                self.import_pending_playlists(source_label, vec![playlist], into_favorites)
+                    .await
+            }
+        }
+    }
+
+    async fn import_pending_playlists(
+        &self,
+        source_label: String,
+        playlists: Vec<PendingPlaylistImport>,
+        force_favorites: bool,
+    ) -> Result<ImportSummary, String> {
+        let total_queries: usize = playlists.iter().map(|p| p.queries.len()).sum();
+        if total_queries == 0 {
+            return Err(String::from("No tracks found to import"));
+        }
+
+        let yt = self.yt();
+        let now = Utc::now().timestamp();
+        let mut direct = DirectLibraryImport {
+            source_label,
+            ..Default::default()
+        };
+        let mut total_unresolved = 0usize;
+        let mut completed_before = 0usize;
+
+        for pl in playlists {
+            let progress_ref = Arc::clone(&self.import_progress);
+            let pl_name = pl.name.clone();
+            let (matched, unresolved) = yt
+                .resolve_pending_tracks(&pl.queries, move |done, _sub_total, title| {
+                    let overall = completed_before + done;
+                    if let Ok(mut g) = progress_ref.write() {
+                        g.active = true;
+                        g.done = overall;
+                        g.total = total_queries;
+                        g.label = format!("{pl_name} ({overall}/{total_queries}): {title}");
+                    }
+                })
+                .await;
+            completed_before += pl.queries.len();
+            total_unresolved += unresolved;
+
+            let tids: Vec<String> = matched.iter().map(|t| t.id.as_str().to_owned()).collect();
+            direct.tracks.extend(matched);
+
+            if force_favorites || pl.as_liked {
+                for id in tids {
+                    direct.liked_ids.push((id, now));
+                }
+            } else if !tids.is_empty() {
+                direct.playlists.push(ExportedPlaylist {
+                    name: pl.name,
+                    created_at: now,
+                    yt_id: None,
+                    track_ids: tids,
+                });
+            }
+        }
+
+        let mut summary = self
+            .store
+            .apply_direct_import(direct)
+            .await
+            .map_err(|e| e.to_string())?;
+        summary.unresolved_count = total_unresolved;
+        Ok(summary)
     }
 
     async fn resolve_lyrics(&self, track: &mut Track, bypass_cache: bool) -> LyricsModel {

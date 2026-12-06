@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
     private val vm: MusikViewModel by viewModels()
     private var overlayGranted by mutableStateOf(false)
+    private var pendingImportIntoFavorites: Boolean = false
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents
@@ -77,6 +78,22 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             vm.setDownloadFolder(uri)
+        }
+    }
+
+    private val importFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            vm.importLibraryFromUri(uri, pendingImportIntoFavorites)
+        }
+    }
+
+    private val exportLibraryLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            vm.exportLibraryToUri(uri)
         }
     }
 
@@ -139,10 +156,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = ui.nowPlayingOpen || ui.settingsOpen || ui.detail.destination != null) {
+            BackHandler(enabled = ui.nowPlayingOpen || ui.connectOpen || ui.detail.destination != null) {
                 when {
                     ui.nowPlayingOpen -> vm.openNowPlaying(false)
-                    ui.settingsOpen -> vm.openSettings(false)
+                    ui.connectOpen -> vm.openConnect(false)
                     ui.detail.destination != null -> vm.closeDetail()
                 }
             }
@@ -174,7 +191,7 @@ class MainActivity : ComponentActivity() {
                                 if (ui.feedMode == 0) vm.refreshHome() else vm.refreshExplore()
                             },
                             onOpenItem = vm::openShelfItem,
-                            onOpenSettings = { vm.openSettings(true) },
+                            onOpenConnect = { vm.openConnect(true) },
                             bottomPadding = contentBottomPad,
                         )
                         "search" -> SearchScreen(
@@ -210,15 +227,30 @@ class MainActivity : ComponentActivity() {
                             onOpenDetail = vm::openDetail,
                             bottomPadding = contentBottomPad,
                         )
-                        "connect" -> ConnectScreen(
-                            connectState = connectState,
-                            connect = vm.connect,
-                            hasPhoneTrack = playback.currentTrack != null,
+                        "settings" -> SettingsScreen(
+                            settings = settings,
+                            downloads = downloads,
+                            importProgress = ui.importProgress,
+                            lyricsOffsetMs = playback.lyricsOffsetMs,
+                            pcConnected = connectState.isConnected,
+                            pcDeviceName = connectState.remote.deviceName,
                             overlayGranted = overlayGranted,
+                            onPickDownloadFolder = { folderPickerLauncher.launch(null) },
+                            onResetDownloadFolder = vm::resetDownloadFolder,
+                            onClearCaches = vm::clearCaches,
+                            onImportFile = { intoFav ->
+                                pendingImportIntoFavorites = intoFav
+                                importFileLauncher.launch(arrayOf("*/*"))
+                            },
+                            onImportUrl = vm::importLibraryFromUrl,
+                            onExportLibrary = { exportLibraryLauncher.launch("musik-backup.json") },
+                            onSetDataSaver = vm::setDataSaver,
+                            onSetAudioOnlyRadio = vm::setAudioOnlyRadio,
+                            onSetSleepTimer = vm::setSleepTimer,
+                            onAdjustLyricsOffset = vm::adjustLyricsOffset,
+                            onSetDynamicIslandEnabled = vm::setDynamicIslandEnabled,
                             onRequestOverlay = ::openOverlayPermissionSettings,
-                            onScanQr = ::launchQrScanner,
-                            onHandoffPcToPhone = vm::handoffPcToPhone,
-                            onHandoffPhoneToPc = vm::handoffPhoneToPc,
+                            onOpenConnect = { vm.openConnect(true) },
                             bottomPadding = contentBottomPad,
                         )
                     }
@@ -242,28 +274,16 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Settings Screen Overlay
-                    if (ui.settingsOpen) {
-                        SettingsScreen(
-                            settings = settings,
-                            downloads = downloads,
-                            lyricsOffsetMs = playback.lyricsOffsetMs,
-                            pcConnected = connectState.isConnected,
-                            pcDeviceName = connectState.remote.deviceName,
-                            overlayGranted = overlayGranted,
-                            onBack = { vm.openSettings(false) },
-                            onPickDownloadFolder = { folderPickerLauncher.launch(null) },
-                            onResetDownloadFolder = vm::resetDownloadFolder,
-                            onClearCaches = vm::clearCaches,
-                            onSetDataSaver = vm::setDataSaver,
-                            onSetAudioOnlyRadio = vm::setAudioOnlyRadio,
-                            onSetSleepTimer = vm::setSleepTimer,
-                            onAdjustLyricsOffset = vm::adjustLyricsOffset,
-                            onRequestOverlay = ::openOverlayPermissionSettings,
-                            onOpenConnect = {
-                                vm.openSettings(false)
-                                vm.selectTab("connect")
-                            },
+                    // Musik Connect Overlay (opened from Home top-right, Settings, or Now Playing handoff)
+                    if (ui.connectOpen) {
+                        ConnectScreen(
+                            connectState = connectState,
+                            connect = vm.connect,
+                            hasPhoneTrack = playback.currentTrack != null,
+                            onBack = { vm.openConnect(false) },
+                            onScanQr = ::launchQrScanner,
+                            onHandoffPcToPhone = vm::handoffPcToPhone,
+                            onHandoffPhoneToPc = vm::handoffPhoneToPc,
                             bottomPadding = contentBottomPad,
                         )
                     }
@@ -292,7 +312,7 @@ class MainActivity : ComponentActivity() {
                                 NavTabItem("home", stringResource(R.string.nav_home), MusikIcons.Home),
                                 NavTabItem("search", stringResource(R.string.nav_search), MusikIcons.Search),
                                 NavTabItem("library", stringResource(R.string.nav_library), MusikIcons.Library),
-                                NavTabItem("connect", stringResource(R.string.nav_connect), MusikIcons.Connect, badgeDot = connectState.isConnected),
+                                NavTabItem("settings", stringResource(R.string.nav_settings), MusikIcons.Settings),
                             ),
                             selectedId = ui.activeTab,
                             onSelect = vm::selectTab,

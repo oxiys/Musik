@@ -403,8 +403,27 @@ data class AppSettingsUi(
     val audioOnlyRadio: Boolean = true,
     val sleepTimerMinutes: Int = 0,
     val lyricsOffsetMs: Int = 0,
+    val dynamicIslandEnabled: Boolean = true,
     val downloadTreeUri: String? = null,
     val downloadFolderLabel: String = "",
+)
+
+@Serializable
+data class ImportSummaryUi(
+    @SerialName("source_label") val sourceLabel: String = "",
+    @SerialName("liked_added") val likedAdded: Int = 0,
+    @SerialName("playlists_added") val playlistsAdded: Int = 0,
+    @SerialName("playlist_tracks_added") val playlistTracksAdded: Int = 0,
+    @SerialName("saved_collections_added") val savedCollectionsAdded: Int = 0,
+    @SerialName("unresolved_count") val unresolvedCount: Int = 0,
+)
+
+@Serializable
+data class ImportProgressUi(
+    val active: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val label: String = "",
 )
 
 fun resizeGoogleThumb(url: String, px: Int): String {

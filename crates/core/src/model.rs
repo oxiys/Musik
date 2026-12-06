@@ -852,6 +852,39 @@ pub struct ExportedPlaylist {
     pub track_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingTrackQuery {
+    pub title: String,
+    pub artist: String,
+    pub duration_s: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingPlaylistImport {
+    pub name: String,
+    pub as_liked: bool,
+    pub queries: Vec<PendingTrackQuery>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ImportSummary {
+    pub source_label: String,
+    pub liked_added: usize,
+    pub playlists_added: usize,
+    pub playlist_tracks_added: usize,
+    pub saved_collections_added: usize,
+    pub unresolved_count: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DirectLibraryImport {
+    pub source_label: String,
+    pub tracks: Vec<Track>,
+    pub liked_ids: Vec<(String, i64)>,
+    pub playlists: Vec<ExportedPlaylist>,
+    pub saved_collections: Vec<SavedCollection>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Command {
     PlayTracks {
@@ -924,6 +957,14 @@ pub enum Command {
     ToggleSaveCollection(SavedCollection),
     ExportLibrary(String),
     ImportLibrary(String),
+    ImportFromFile {
+        path: String,
+        into_favorites: bool,
+    },
+    ImportFromUrl {
+        url: String,
+        into_favorites: bool,
+    },
     // Settings & maintenance
     UpdateSettings(AppSettings),
     AdjustLyricsOffset(i32),
@@ -1038,6 +1079,12 @@ pub enum UiPatch {
     HealthBanner(Option<HealthStatus>),
     PromptYtDlp,
     Toast(String),
+    ImportProgress {
+        active: bool,
+        done: usize,
+        total: usize,
+        label: String,
+    },
     SleepTimer {
         active: bool,
         label: String,

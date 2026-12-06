@@ -38,6 +38,7 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.musik.app.MainActivity
+import com.musik.app.MusikApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,12 +78,22 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
     private val widthSpring = PathInterpolator(0.34f, 1.18f, 0.4f, 1f)
     private val collapseEase = PathInterpolator(0.4f, 0f, 0.2f, 1f)
 
-    fun showTrackSwap(title: String, artist: String, artworkUrl: String?) {
+    fun showTrackSwap(title: String, artist: String, artworkUrl: String?, isPlaying: Boolean = true) {
+        val enabled = (appContext as? MusikApplication)?.settingsStore?.state?.value?.dynamicIslandEnabled ?: true
+        if (!enabled) return
         if (!Settings.canDrawOverlays(appContext)) {
             Log.d(TAG, "Skipping background Dynamic Island: SYSTEM_ALERT_WINDOW not granted")
             return
         }
-        mainHandler.post { showOnMain(title, artist, artworkUrl) }
+        mainHandler.post { showOnMain(title, artist, artworkUrl, isPlaying) }
+    }
+
+    fun setPlaying(playing: Boolean) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            eqView?.setPlaying(playing)
+        } else {
+            mainHandler.post { eqView?.setPlaying(playing) }
+        }
     }
 
     fun dismissImmediate() {
@@ -130,7 +141,7 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
         return sb + dp(ctx, 6f)
     }
 
-    private fun showOnMain(title: String, artist: String, artworkUrl: String?) {
+    private fun showOnMain(title: String, artist: String, artworkUrl: String?, isPlaying: Boolean) {
         val (ctx, manager) = ensureVisualWindowContext() ?: return
         hideRunnable?.let { mainHandler.removeCallbacks(it) }
         morphAnim?.cancel()
@@ -153,7 +164,7 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
         artistView?.text = artist
         coverView?.setImageDrawable(null)
         coverView?.setBackgroundColor(Color.parseColor("#24FFFFFF"))
-        eqView?.setPlaying(true)
+        eqView?.setPlaying(isPlaying)
 
         if (!artworkUrl.isNullOrBlank()) {
             artJob = scope.launch {
@@ -280,7 +291,7 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
         textCol.addView(artistTv)
 
         val eq = OverlayEqView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 22f), dp(ctx, 18f))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 22f), dp(ctx, 22f))
         }
 
         row.addView(cover)
@@ -460,8 +471,20 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
     }
 
     private class OverlayEqView(context: Context) : View(context) {
+        private val density = context.resources.displayMetrics.density
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#FA2D48")
+        }
+        private val stopBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#24FFFFFF")
+        }
+        private val stopBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.parseColor("#44FFFFFF")
+            strokeWidth = density * 1f
+        }
+        private val stopSquarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#EBFFFFFF")
         }
         private var phase = 0f
         private var running = false
@@ -478,7 +501,11 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
             if (running == playing) return
             running = playing
             removeCallbacks(ticker)
-            if (playing) post(ticker)
+            if (playing) {
+                post(ticker)
+            } else {
+                invalidate()
+            }
         }
 
         override fun onDetachedFromWindow() {
@@ -489,19 +516,30 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
 
         override fun onDraw(canvas: Canvas) {
             if (width <= 0 || height <= 0) return
+            if (!running) {
+                // Music is paused / stopped: show a clean circular Stop badge (zero waveform bars)
+                val cx = width / 2f
+                val cy = height / 2f
+                val radius = (minOf(width, height) / 2f) - stopBorderPaint.strokeWidth
+                canvas.drawCircle(cx, cy, radius, stopBgPaint)
+                canvas.drawCircle(cx, cy, radius, stopBorderPaint)
+                val sq = radius * 0.78f
+                val half = sq / 2f
+                val corner = (density * 2.2f).coerceAtMost(half * 0.6f)
+                canvas.drawRoundRect(cx - half, cy - half, cx + half, cy + half, corner, corner, stopSquarePaint)
+                return
+            }
+
             val bars = 4
             val gap = width * 0.11f
             val barW = (width - gap * (bars - 1)) / bars
-            val maxH = height.toFloat()
+            val maxH = height * 0.82f
+            val yOffset = (height - maxH) / 2f
             for (i in 0 until bars) {
-                val wave = if (running) {
-                    0.5f + 0.5f * sin((phase * (1.2f + i * 0.35f) + i * 1.4f).toDouble()).toFloat()
-                } else {
-                    0.2f
-                }
+                val wave = 0.5f + 0.5f * sin((phase * (1.2f + i * 0.35f) + i * 1.4f).toDouble()).toFloat()
                 val h = (maxH * (0.24f + 0.76f * wave)).coerceAtLeast(barW)
                 val left = i * (barW + gap)
-                val top = (maxH - h) / 2f
+                val top = yOffset + (maxH - h) / 2f
                 canvas.drawRoundRect(left, top, left + barW, top + h, barW / 2f, barW / 2f, barPaint)
             }
         }

@@ -37,6 +37,7 @@ class SettingsStore(context: Context) {
         audioOnlyRadio = prefs.getBoolean("audio_only_radio", true),
         sleepTimerMinutes = prefs.getInt("sleep_timer_min", 0),
         lyricsOffsetMs = prefs.getInt("lyrics_offset_ms", 0),
+        dynamicIslandEnabled = prefs.getBoolean("dynamic_island_enabled", true),
         downloadTreeUri = prefs.getString("download_tree_uri", null),
         downloadFolderLabel = prefs.getString("download_folder_label", "").orEmpty(),
     )
@@ -59,6 +60,11 @@ class SettingsStore(context: Context) {
     fun setLyricsOffsetMs(offsetMs: Int) {
         prefs.edit().putInt("lyrics_offset_ms", offsetMs).apply()
         _state.update { it.copy(lyricsOffsetMs = offsetMs) }
+    }
+
+    fun setDynamicIslandEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("dynamic_island_enabled", enabled).apply()
+        _state.update { it.copy(dynamicIslandEnabled = enabled) }
     }
 
     fun setDownloadTreeUri(uri: String?, label: String) {

@@ -1294,10 +1294,31 @@ pub(super) fn wire_callbacks(
     {
         let b = Rc::clone(&bridge);
         st.on_import_library(move || {
-            let _ = b
-                .borrow()
-                .cmd_tx
-                .send(Command::ImportLibrary(String::new()));
+            let _ = b.borrow().cmd_tx.send(Command::ImportFromFile {
+                path: String::new(),
+                into_favorites: false,
+            });
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        st.on_import_file(move |into_favorites| {
+            let _ = b.borrow().cmd_tx.send(Command::ImportFromFile {
+                path: String::new(),
+                into_favorites,
+            });
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        st.on_import_url_submitted(move |url, into_favorites| {
+            let trimmed = url.trim().to_owned();
+            if !trimmed.is_empty() {
+                let _ = b.borrow().cmd_tx.send(Command::ImportFromUrl {
+                    url: trimmed,
+                    into_favorites,
+                });
+            }
         });
     }
     {

@@ -2,9 +2,9 @@ use crate::migrations::migrations;
 use chrono::{Local, Utc};
 use glassmusic_core::queue::PersistedQueue;
 use glassmusic_core::{
-    AlbumRef, AppSettings, ArtistRef, ExportedPlaylist, ExtractSource, LibraryExport,
-    LocalPlaylist, LyricLine, LyricsKind, LyricsModel, ResolvedStream, SavedCollection, Track,
-    TrackId, TrackKind,
+    AlbumRef, AppSettings, ArtistRef, DirectLibraryImport, ExportedPlaylist, ExtractSource,
+    ImportSummary, LibraryExport, LocalPlaylist, LyricLine, LyricsKind, LyricsModel,
+    ResolvedStream, SavedCollection, Track, TrackId, TrackKind,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
@@ -961,6 +961,155 @@ impl Store {
             }
             tx.commit()?;
             Ok(imported_tracks)
+        })
+        .await
+    }
+
+    /// Safely merges a parsed direct library backup (Musik JSON, SimpMusic, Metrolist/InnerTune,
+    /// ViMusic/RiMusic, or YouTube Music playlist) into SQLite without duplicating likes or
+    /// existing local playlists of the same name.
+    pub async fn apply_direct_import(
+        &self,
+        import: DirectLibraryImport,
+    ) -> StoreResult<ImportSummary> {
+        self.exec(move |conn| {
+            let tx = conn.transaction()?;
+            let mut liked_added = 0usize;
+            let mut playlists_added = 0usize;
+            let mut playlist_tracks_added = 0usize;
+            let mut saved_collections_added = 0usize;
+
+            let mut known_track_ids = std::collections::HashSet::with_capacity(import.tracks.len());
+            for track in &import.tracks {
+                if track.id.as_str().trim().is_empty() {
+                    continue;
+                }
+                upsert_track_sync(&tx, track)?;
+                known_track_ids.insert(track.id.as_str().to_owned());
+            }
+
+            let ensure_track_exists = |tx: &rusqlite::Transaction<'_>,
+                                       known: &mut std::collections::HashSet<String>,
+                                       tid: &str|
+             -> StoreResult<bool> {
+                if tid.trim().is_empty() {
+                    return Ok(false);
+                }
+                if known.contains(tid) {
+                    return Ok(true);
+                }
+                let exists: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM track WHERE id = ?1)",
+                        params![tid],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(false);
+                if exists {
+                    known.insert(tid.to_owned());
+                    return Ok(true);
+                }
+                Ok(false)
+            };
+
+            for (tid, liked_at) in &import.liked_ids {
+                if !ensure_track_exists(&tx, &mut known_track_ids, tid)? {
+                    continue;
+                }
+                let changed = tx.execute(
+                    "INSERT INTO liked (track_id, liked_at) VALUES (?1, ?2)
+                     ON CONFLICT(track_id) DO NOTHING",
+                    params![tid, liked_at],
+                )?;
+                liked_added += changed;
+            }
+
+            for pl in &import.playlists {
+                let clean_name = pl.name.trim();
+                if clean_name.is_empty() {
+                    continue;
+                }
+                let existing_id: Option<i64> = tx
+                    .query_row(
+                        "SELECT id FROM playlist WHERE lower(name) = lower(?1) LIMIT 1",
+                        params![clean_name],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+
+                let pid = if let Some(id) = existing_id {
+                    id
+                } else {
+                    tx.execute(
+                        "INSERT INTO playlist (name, created_at, yt_id) VALUES (?1, ?2, ?3)",
+                        params![clean_name, pl.created_at, pl.yt_id],
+                    )?;
+                    playlists_added += 1;
+                    tx.last_insert_rowid()
+                };
+
+                let mut existing_in_pl: std::collections::HashSet<String> = {
+                    let mut stmt =
+                        tx.prepare("SELECT track_id FROM playlist_track WHERE playlist_id = ?1")?;
+                    stmt.query_map(params![pid], |r| r.get::<_, String>(0))?
+                        .filter_map(Result::ok)
+                        .collect()
+                };
+
+                let mut next_pos: i64 = tx
+                    .query_row(
+                        "SELECT COALESCE(MAX(pos), -1) + 1 FROM playlist_track WHERE playlist_id = ?1",
+                        params![pid],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+
+                for tid in &pl.track_ids {
+                    if existing_in_pl.contains(tid) {
+                        continue;
+                    }
+                    if !ensure_track_exists(&tx, &mut known_track_ids, tid)? {
+                        continue;
+                    }
+                    tx.execute(
+                        "INSERT INTO playlist_track (playlist_id, pos, track_id) VALUES (?1, ?2, ?3)",
+                        params![pid, next_pos, tid],
+                    )?;
+                    existing_in_pl.insert(tid.clone());
+                    next_pos += 1;
+                    playlist_tracks_added += 1;
+                }
+            }
+
+            for col in &import.saved_collections {
+                if col.yt_id.trim().is_empty() {
+                    continue;
+                }
+                let changed = tx.execute(
+                    "INSERT INTO saved_collection (yt_id, kind, title, subtitle, thumb, saved_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                     ON CONFLICT(yt_id) DO NOTHING",
+                    params![
+                        col.yt_id,
+                        col.kind,
+                        col.title,
+                        col.subtitle,
+                        col.thumb,
+                        col.saved_at
+                    ],
+                )?;
+                saved_collections_added += changed;
+            }
+
+            tx.commit()?;
+            Ok(ImportSummary {
+                source_label: import.source_label,
+                liked_added,
+                playlists_added,
+                playlist_tracks_added,
+                saved_collections_added,
+                unresolved_count: 0,
+            })
         })
         .await
     }

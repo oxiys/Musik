@@ -1,15 +1,18 @@
 use chrono::Utc;
 use glassmusic_connect::{ConnectHandle, ConnectServer, RemoteTrack, generate_token};
 use glassmusic_core::{
-    AppSettings, Command, EnqueuePos, EqPreset, ExtractSource, HealthStatus, LyricsKind,
-    LyricsModel, PageRef, PlayState, PrevAction, QueueManager, QueueSource, ResolvedStream,
+    AppSettings, Command, DirectLibraryImport, EnqueuePos, EqPreset, ExportedPlaylist,
+    ExtractSource, HealthStatus, ImportSummary, LyricsKind, LyricsModel, PageRef,
+    PendingPlaylistImport, PlayState, PrevAction, QueueManager, QueueSource, ResolvedStream,
     SearchFilter, SleepTimerMode, ThemeMode, Track, TrackId, TrackInfo, UiPatch, extract_accent,
     format_duration_s,
 };
 use glassmusic_lyrics::{LyricsClient, find_active_line, parse_youtube_captions_xml};
 use glassmusic_player::{MpvPlayer, PlayerCmd, PlayerEvent};
-use glassmusic_store::{AppPaths, ImageCache, Store};
-use glassmusic_yt::{Catalog, RangeProxy, StreamResolver, YtClient, YtError, ytdlp};
+use glassmusic_store::{AppPaths, ImageCache, ParsedImportSource, Store, parse_import_bytes};
+use glassmusic_yt::{
+    Catalog, ExternalLinkImport, RangeProxy, StreamResolver, YtClient, YtError, ytdlp,
+};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -79,6 +82,7 @@ enum InternalMsg {
         index: usize,
         shuffle: bool,
     },
+    ImportFinished(Result<ImportSummary, String>),
 }
 
 /// Core application state controller running on the 2-worker Tokio runtime.
@@ -855,50 +859,47 @@ impl AppController {
                 }
             }
             Command::ExportLibrary(path_override) => {
-                let target = if path_override.is_empty() {
-                    self.paths.data_dir.join("library-backup.json")
-                } else {
-                    std::path::PathBuf::from(path_override)
-                };
-                match self.store.export_library_json().await {
-                    Ok(json) => match tokio::fs::write(&target, json).await {
-                        Ok(()) => (self.emit)(UiPatch::Toast(format!(
-                            "Backup salvato in {}",
-                            target.display()
-                        ))),
-                        Err(e) => (self.emit)(UiPatch::Toast(format!("Errore esportazione: {e}"))),
-                    },
-                    Err(e) => (self.emit)(UiPatch::Toast(format!("Errore esportazione: {e}"))),
-                }
+                let store = self.store.clone();
+                let emit = Arc::clone(&self.emit);
+                tokio::spawn(async move {
+                    let target = if path_override.is_empty() {
+                        match tokio::task::spawn_blocking(glassmusic_win::pick_export_json_file)
+                            .await
+                            .ok()
+                            .flatten()
+                        {
+                            Some(p) => p,
+                            None => return,
+                        }
+                    } else {
+                        std::path::PathBuf::from(path_override)
+                    };
+                    match store.export_library_json().await {
+                        Ok(json) => match tokio::fs::write(&target, json).await {
+                            Ok(()) => (emit)(UiPatch::Toast(format!(
+                                "Backup salvato in {}",
+                                target.display()
+                            ))),
+                            Err(e) => (emit)(UiPatch::Toast(format!("Errore esportazione: {e}"))),
+                        },
+                        Err(e) => (emit)(UiPatch::Toast(format!("Errore esportazione: {e}"))),
+                    }
+                });
             }
             Command::ImportLibrary(path_override) => {
-                let target = if path_override.is_empty() {
-                    self.paths.data_dir.join("library-backup.json")
-                } else {
-                    std::path::PathBuf::from(path_override)
-                };
-                match tokio::fs::read_to_string(&target).await {
-                    Ok(json) => match self.store.import_library_json(json).await {
-                        Ok(n) => {
-                            if let Ok(liked) = self.store.list_liked().await {
-                                self.liked_ids = liked.iter().map(|t| t.id.clone()).collect();
-                                (self.emit)(UiPatch::LikedLoaded(liked));
-                            }
-                            if let Ok(pls) = self.store.list_playlists().await {
-                                (self.emit)(UiPatch::LocalPlaylists(pls));
-                            }
-                            if let Ok(saved) = self.store.list_saved_collections().await {
-                                (self.emit)(UiPatch::SavedCollections(saved));
-                            }
-                            (self.emit)(UiPatch::Toast(format!("Importati {n} brani dal backup")));
-                        }
-                        Err(e) => (self.emit)(UiPatch::Toast(format!("Backup non valido: {e}"))),
-                    },
-                    Err(_) => (self.emit)(UiPatch::Toast(format!(
-                        "Nessun file trovato in {}",
-                        target.display()
-                    ))),
-                }
+                self.spawn_file_import(path_override, false);
+            }
+            Command::ImportFromFile {
+                path,
+                into_favorites,
+            } => {
+                self.spawn_file_import(path, into_favorites);
+            }
+            Command::ImportFromUrl {
+                url,
+                into_favorites,
+            } => {
+                self.spawn_url_import(url, into_favorites);
             }
             Command::UpdateSettings(mut new_settings) => {
                 let replaygain_changed = new_settings.replaygain != self.settings.replaygain;
@@ -1470,7 +1471,159 @@ impl AppController {
                         .await;
                 }
             }
+            InternalMsg::ImportFinished(res) => {
+                let succeeded = res.is_ok();
+                (self.emit)(UiPatch::ImportProgress {
+                    active: false,
+                    done: usize::from(succeeded),
+                    total: 1,
+                    label: String::new(),
+                });
+                match res {
+                    Ok(summary) => {
+                        if let Ok(liked) = self.store.list_liked().await {
+                            self.liked_ids = liked.iter().map(|t| t.id.clone()).collect();
+                            (self.emit)(UiPatch::LikedLoaded(liked));
+                        }
+                        if let Ok(pls) = self.store.list_playlists().await {
+                            (self.emit)(UiPatch::LocalPlaylists(pls));
+                        }
+                        if let Ok(saved) = self.store.list_saved_collections().await {
+                            (self.emit)(UiPatch::SavedCollections(saved));
+                        }
+                        (self.emit)(UiPatch::Toast(format_import_summary(&summary)));
+                    }
+                    Err(err) => {
+                        (self.emit)(UiPatch::Toast(format!("Importazione fallita: {err}")));
+                    }
+                }
+            }
         }
+    }
+
+    fn spawn_file_import(&self, path_override: String, into_favorites: bool) {
+        let store = self.store.clone();
+        let yt = self.yt.clone();
+        let emit = Arc::clone(&self.emit);
+        let tx = self.int_tx.clone();
+        tokio::spawn(async move {
+            let target = if path_override.is_empty() {
+                match tokio::task::spawn_blocking(glassmusic_win::pick_import_file)
+                    .await
+                    .ok()
+                    .flatten()
+                {
+                    Some(p) => p,
+                    None => return,
+                }
+            } else {
+                std::path::PathBuf::from(path_override)
+            };
+
+            let file_name = target
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::to_owned);
+            (emit)(UiPatch::ImportProgress {
+                active: true,
+                done: 0,
+                total: 0,
+                label: format!("Lettura {}…", file_name.as_deref().unwrap_or("file")),
+            });
+
+            let bytes = match tokio::fs::read(&target).await {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = tx.send(InternalMsg::ImportFinished(Err(format!(
+                        "Impossibile leggere il file: {e}"
+                    ))));
+                    return;
+                }
+            };
+
+            let parsed = match tokio::task::spawn_blocking(move || {
+                parse_import_bytes(&bytes, file_name.as_deref())
+            })
+            .await
+            {
+                Ok(Ok(p)) => p,
+                Ok(Err(e)) => {
+                    let _ = tx.send(InternalMsg::ImportFinished(Err(e)));
+                    return;
+                }
+                Err(e) => {
+                    let _ = tx.send(InternalMsg::ImportFinished(Err(e.to_string())));
+                    return;
+                }
+            };
+
+            let result = match parsed {
+                ParsedImportSource::Direct(direct) => store
+                    .apply_direct_import(direct)
+                    .await
+                    .map_err(|e| e.to_string()),
+                ParsedImportSource::NeedsSearch {
+                    source_label,
+                    playlists,
+                } => {
+                    import_pending_playlists(
+                        &store,
+                        &yt,
+                        source_label,
+                        playlists,
+                        into_favorites,
+                        &emit,
+                    )
+                    .await
+                }
+            };
+            let _ = tx.send(InternalMsg::ImportFinished(result));
+        });
+    }
+
+    fn spawn_url_import(&self, raw_url: String, into_favorites: bool) {
+        let store = self.store.clone();
+        let yt = self.yt.clone();
+        let emit = Arc::clone(&self.emit);
+        let tx = self.int_tx.clone();
+        tokio::spawn(async move {
+            (emit)(UiPatch::ImportProgress {
+                active: true,
+                done: 0,
+                total: 0,
+                label: String::from("Lettura playlist dal link…"),
+            });
+
+            let fetched = match yt.fetch_external_link(&raw_url, into_favorites).await {
+                Ok(f) => f,
+                Err(e) => {
+                    let _ = tx.send(InternalMsg::ImportFinished(Err(e)));
+                    return;
+                }
+            };
+
+            let result = match fetched {
+                ExternalLinkImport::Direct(direct) => store
+                    .apply_direct_import(direct)
+                    .await
+                    .map_err(|e| e.to_string()),
+                ExternalLinkImport::Pending {
+                    source_label,
+                    playlist,
+                } => {
+                    import_pending_playlists(
+                        &store,
+                        &yt,
+                        source_label,
+                        vec![playlist],
+                        into_favorites,
+                        &emit,
+                    )
+                    .await
+                }
+            };
+            let _ = tx.send(InternalMsg::ImportFinished(result));
+        });
     }
 
     async fn start_track(&mut self, track: Track, start_paused: bool, start_pos_s: Option<f64>) {
@@ -2497,4 +2650,96 @@ fn parse_video_id_from_arg(arg: &str) -> Option<String> {
 pub fn format_total_duration(tracks: &[Track]) -> String {
     let total_s: u32 = tracks.iter().map(|t| t.duration_s).sum();
     format!("{} brani · {}", tracks.len(), format_duration_s(total_s))
+}
+
+async fn import_pending_playlists(
+    store: &Store,
+    yt: &YtClient,
+    source_label: String,
+    playlists: Vec<PendingPlaylistImport>,
+    force_favorites: bool,
+    emit: &PatchSink,
+) -> Result<ImportSummary, String> {
+    let total_queries: usize = playlists.iter().map(|p| p.queries.len()).sum();
+    if total_queries == 0 {
+        return Err(String::from("Nessun brano trovato da importare"));
+    }
+
+    let now = Utc::now().timestamp();
+    let mut direct = DirectLibraryImport {
+        source_label: source_label.clone(),
+        ..Default::default()
+    };
+    let mut total_unresolved = 0usize;
+    let mut completed_before = 0usize;
+
+    for pl in playlists {
+        let emit_cb = Arc::clone(emit);
+        let pl_name = pl.name.clone();
+        let (matched, unresolved) = yt
+            .resolve_pending_tracks(&pl.queries, move |done, _sub_total, title| {
+                let overall = completed_before + done;
+                (emit_cb)(UiPatch::ImportProgress {
+                    active: true,
+                    done: overall,
+                    total: total_queries,
+                    label: format!("{pl_name} ({overall}/{total_queries}): {title}"),
+                });
+            })
+            .await;
+        completed_before += pl.queries.len();
+        total_unresolved += unresolved;
+
+        let tids: Vec<String> = matched.iter().map(|t| t.id.as_str().to_owned()).collect();
+        direct.tracks.extend(matched);
+
+        if force_favorites || pl.as_liked {
+            for id in tids {
+                direct.liked_ids.push((id, now));
+            }
+        } else if !tids.is_empty() {
+            direct.playlists.push(ExportedPlaylist {
+                name: pl.name,
+                created_at: now,
+                yt_id: None,
+                track_ids: tids,
+            });
+        }
+    }
+
+    let mut summary = store
+        .apply_direct_import(direct)
+        .await
+        .map_err(|e| e.to_string())?;
+    summary.unresolved_count = total_unresolved;
+    Ok(summary)
+}
+
+fn format_import_summary(s: &ImportSummary) -> String {
+    let mut parts = Vec::new();
+    if s.liked_added > 0 {
+        parts.push(format!("{} preferiti", s.liked_added));
+    }
+    if s.playlists_added > 0 {
+        parts.push(format!("{} playlist", s.playlists_added));
+    }
+    if s.playlist_tracks_added > 0 {
+        parts.push(format!("{} brani in playlist", s.playlist_tracks_added));
+    }
+    if s.saved_collections_added > 0 {
+        parts.push(format!("{} raccolte salvate", s.saved_collections_added));
+    }
+    let body = if parts.is_empty() {
+        String::from("nessun nuovo elemento (tutti già presenti)")
+    } else {
+        parts.join(", ")
+    };
+    if s.unresolved_count > 0 {
+        format!(
+            "Importato da {}: {} ({} non trovati)",
+            s.source_label, body, s.unresolved_count
+        )
+    } else {
+        format!("Importato da {}: {}", s.source_label, body)
+    }
 }

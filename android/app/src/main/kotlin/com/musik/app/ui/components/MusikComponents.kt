@@ -493,6 +493,7 @@ fun Mp3BottomNavBar(
                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
                         color = if (selected) MusikColors.Text1 else MusikColors.Text2,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

@@ -114,7 +114,7 @@ class MusikPlaybackService : MediaSessionService() {
             .build()
 
         val upstreamFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
-            .setUserAgent("Musik/0.1.6 (Android)")
+            .setUserAgent("Musik/0.1.7 (Android)")
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(app.audioDiskCache)
@@ -150,6 +150,17 @@ class MusikPlaybackService : MediaSessionService() {
                 if (playWhenReady) {
                     requestPoliteAudioFocus()
                 }
+                islandOverlay?.setPlaying(isActivelyPlaying())
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isShuttingDown) return
+                islandOverlay?.setPlaying(isActivelyPlaying())
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (isShuttingDown) return
+                islandOverlay?.setPlaying(isActivelyPlaying())
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -269,8 +280,14 @@ class MusikPlaybackService : MediaSessionService() {
         )
     }
 
+    private fun isActivelyPlaying(): Boolean {
+        val exo = exoPlayer ?: return false
+        return exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING)
+    }
+
     private fun maybeShowBackgroundIsland(mediaItem: MediaItem?, app: MusikApplication) {
         if (isShuttingDown || app.isAppInForeground) return
+        if (!app.settingsStore.state.value.dynamicIslandEnabled) return
         val item = mediaItem ?: return
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm?.isInteractive == false) return
@@ -279,6 +296,7 @@ class MusikPlaybackService : MediaSessionService() {
             title = md.title?.toString().orEmpty(),
             artist = md.artist?.toString().orEmpty(),
             artworkUrl = md.artworkUri?.toString(),
+            isPlaying = isActivelyPlaying(),
         )
     }
 

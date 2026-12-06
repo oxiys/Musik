@@ -1,7 +1,9 @@
 pub mod format;
+pub mod importer;
 pub mod range_proxy;
 pub mod ytdlp;
 
+pub use importer::{ExternalLinkImport, parse_external_link};
 pub use range_proxy::RangeProxy;
 
 use chrono::Utc;

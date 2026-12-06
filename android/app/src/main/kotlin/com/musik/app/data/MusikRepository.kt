@@ -211,4 +211,32 @@ class MusikRepository {
         )
 
     suspend fun clearStreamCache(): Result<Boolean> = rpc("clear_stream_cache")
+
+    suspend fun exportLibraryJson(): Result<String> = rpc("export_library")
+
+    suspend fun importProgress(): Result<ImportProgressUi> = rpc("import_progress")
+
+    suspend fun importFile(
+        path: String,
+        fileName: String,
+        intoFavorites: Boolean,
+    ): Result<ImportSummaryUi> = rpc(
+        "import_file",
+        buildJsonObject {
+            put("path", path)
+            put("file_name", fileName)
+            put("into_favorites", intoFavorites)
+        },
+    )
+
+    suspend fun importUrl(
+        url: String,
+        intoFavorites: Boolean,
+    ): Result<ImportSummaryUi> = rpc(
+        "import_url",
+        buildJsonObject {
+            put("url", url)
+            put("into_favorites", intoFavorites)
+        },
+    )
 }

@@ -1,5 +1,6 @@
 pub mod diagnostics;
 pub mod dwm;
+pub mod file_dialog;
 pub mod single_instance;
 pub mod smtc;
 pub mod tray;
@@ -20,6 +21,7 @@ pub use dwm::{
     set_island_hit_bounds, set_tool_window, set_window_hit_region, set_window_topmost,
     show_tray_menu_at, validate_or_default_mini_rect,
 };
+pub use file_dialog::{pick_export_json_file, pick_import_file};
 pub use single_instance::{SingleInstanceGuard, SingleInstanceOutcome};
 pub use smtc::SmtcController;
 pub use tray::{TrayAction, TrayController};

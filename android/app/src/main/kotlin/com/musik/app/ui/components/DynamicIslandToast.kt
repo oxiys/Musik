@@ -310,6 +310,26 @@ private fun IslandEqualizerBars(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    if (!playing) {
+        // Music paused / stopped: show a crisp circular Stop badge with zero waveform animation
+        Box(
+            modifier = modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.14f))
+                .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.92f)),
+            )
+        }
+        return
+    }
+
     val infinite = rememberInfiniteTransition(label = "islandEq")
     val phase by infinite.animateFloat(
         initialValue = 0f,
@@ -327,18 +347,14 @@ private fun IslandEqualizerBars(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (i in 0 until 4) {
-            val wave = if (playing) {
-                0.5f + 0.5f * sin((phase * (1.0 + i * 0.25) + i * 1.35)).toFloat()
-            } else {
-                0.15f
-            }
+            val wave = 0.5f + 0.5f * sin((phase * (1.0 + i * 0.25) + i * 1.35)).toFloat()
             val barH = (16f * (0.24f + 0.76f * wave)).dp.coerceAtLeast(3.dp)
             Box(
                 modifier = Modifier
                     .width(3.dp)
                     .height(barH)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(if (playing) accent else MusikColors.Text3),
+                    .background(accent),
             )
         }
     }
