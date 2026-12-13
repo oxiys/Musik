@@ -45,6 +45,11 @@
     <string name="settings_desc">Settings</string>
     <string name="feed_home">Home</string>
     <string name="feed_explore">Explore</string>
+    <string name="home_quick_picks">Jump back in</string>
+    <string name="home_your_artists">Your top artists</string>
+    <string name="home_for_you">Picked for you</string>
+    <string name="home_based_on">Based on %1$s</string>
+    <string name="home_heavy_rotation">Heavy rotation</string>
     <string name="home_feed_error">Unable to load feed:\n%1$s</string>
     <string name="engine_init_error">Musik engine startup error</string>
 

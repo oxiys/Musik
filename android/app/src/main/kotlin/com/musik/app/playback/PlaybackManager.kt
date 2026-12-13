@@ -69,6 +69,10 @@ class PlaybackManager(
     private val _state = MutableStateFlow(LocalPlaybackState())
     val state: StateFlow<LocalPlaybackState> = _state.asStateFlow()
 
+    // Decoupled playback clock flow so progress bars tick without recomposing MainActivity / screens!
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
     private val _historyRevision = MutableStateFlow(0L)
     val historyRevision: StateFlow<Long> = _historyRevision.asStateFlow()
 
@@ -81,11 +85,9 @@ class PlaybackManager(
     private var lyricsJob: Job? = null
     private var pollJob: Job? = null
     private var bgHistoryJob: Job? = null
-    private var bgUrlPrefetchJob: Job? = null
     private var bgChunkWarmJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var pendingAuxTrack: Pair<Track, Boolean>? = null
-    private var prefetchedUrlTrackId: String? = null
     private var warmedChunkTrackId: String? = null
     private var loggedHistoryTrackId: String? = null
     private var retriedErrorTrackId: String? = null
@@ -98,6 +100,13 @@ class PlaybackManager(
 
     @Volatile
     private var uiVisible: Boolean = true
+
+    @Volatile
+    private var fastPositionTick: Boolean = false
+
+    fun setFastPositionTick(fast: Boolean) {
+        fastPositionTick = fast
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -146,7 +155,7 @@ class PlaybackManager(
             val cur = _state.value.currentTrack
             if (cur != null && retriedErrorTrackId != cur.id) {
                 retriedErrorTrackId = cur.id
-                val resumeMs = _state.value.posMs.takeIf { it > 1000L } ?: 0L
+                val resumeMs = _positionMs.value.takeIf { it > 1000L } ?: 0L
                 playTrackInternal(cur, startPosMs = resumeMs, bypassCache = true)
             } else {
                 val msg = buildString {
@@ -178,6 +187,7 @@ class PlaybackManager(
                 val pos = mc.currentPosition.coerceAtLeast(0L)
                 val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durMs
                 lastObservedPosMs = pos
+                _positionMs.value = pos
                 _state.update { st ->
                     val activeLine = if (st.lyrics.isSynced) {
                         findActiveLyricLine(st.lyrics.lines, pos, st.lyricsOffsetMs)
@@ -345,7 +355,7 @@ class PlaybackManager(
             mc.pause()
         } else {
             if (mc.playbackState == Player.STATE_IDLE && _state.value.currentTrack != null) {
-                playTrackInternal(_state.value.currentTrack!!, startPosMs = _state.value.posMs)
+                playTrackInternal(_state.value.currentTrack!!, startPosMs = _positionMs.value)
             } else {
                 mc.play()
             }
@@ -371,6 +381,7 @@ class PlaybackManager(
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         controller = null
+        _positionMs.value = 0L
         _state.value = LocalPlaybackState()
     }
 
@@ -378,11 +389,12 @@ class PlaybackManager(
         val clamped = ms.coerceAtLeast(0L)
         controller?.seekTo(clamped)
         lastObservedPosMs = clamped
+        _positionMs.value = clamped
         _state.update { st ->
             val idx = if (st.lyrics.isSynced) {
                 findActiveLyricLine(st.lyrics.lines, clamped, st.lyricsOffsetMs)
             } else -1
-            st.copy(posMs = clamped, activeLyricIndex = idx)
+            if (idx != st.activeLyricIndex) st.copy(activeLyricIndex = idx) else st
         }
         if (!uiVisible && controller?.isPlaying == true) {
             scheduleBackgroundTimers()
@@ -402,7 +414,7 @@ class PlaybackManager(
 
     fun previous() {
         val st = _state.value
-        val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: st.posMs
+        val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value
         if (curPos > 3_000L) {
             seekTo(0L)
             return
@@ -445,7 +457,7 @@ class PlaybackManager(
             val next = (st.lyricsOffsetMs + deltaMs).coerceIn(-10_000, 10_000)
             app?.settingsStore?.setLyricsOffsetMs(next)
             val line = if (st.lyrics.isSynced) {
-                findActiveLyricLine(st.lyrics.lines, st.posMs, next)
+                findActiveLyricLine(st.lyrics.lines, _positionMs.value, next)
             } else -1
             st.copy(lyricsOffsetMs = next, activeLyricIndex = line)
         }
@@ -487,12 +499,12 @@ class PlaybackManager(
             controller?.stop()
         }
         cancelBackgroundTimers()
-        prefetchedUrlTrackId = null
         warmedChunkTrackId = null
         loggedHistoryTrackId = null
         if (!bypassCache) retriedErrorTrackId = null
         listenedAccumMs = 0L
         lastObservedPosMs = startPosMs
+        _positionMs.value = startPosMs
 
         // Only trigger in-app Compose Dynamic Island when UI is visible; background swaps are
         // rendered directly by `MusikPlaybackService` via `DynamicIslandOverlay` (zero duplicates!).
@@ -707,7 +719,7 @@ class PlaybackManager(
                 _state.update { st ->
                     if (st.currentTrack?.id != track.id) return@update st
                     val active = if (model.isSynced) {
-                        findActiveLyricLine(model.lines, st.posMs, st.lyricsOffsetMs)
+                        findActiveLyricLine(model.lines, _positionMs.value, st.lyricsOffsetMs)
                     } else -1
                     st.copy(lyrics = model, lyricsLoading = false, activeLyricIndex = active)
                 }
@@ -744,30 +756,33 @@ class PlaybackManager(
                 if (mc != null && mc.isPlaying) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durMs
-                    val delta = (pos - lastObservedPosMs).coerceIn(0L, 1_500L)
+                    val delta = (pos - lastObservedPosMs).coerceIn(0L, 2_000L)
                     listenedAccumMs += delta
                     lastObservedPosMs = pos
 
-                    _state.update { st ->
-                        val activeLine = if (st.lyrics.isSynced) {
-                            findActiveLyricLine(st.lyrics.lines, pos, st.lyricsOffsetMs)
-                        } else -1
-                        st.copy(posMs = pos, durMs = dur, activeLyricIndex = activeLine)
+                    // Emit ONLY to the lightweight positionMs flow (0 root Compose recompositions!).
+                    _positionMs.value = pos
+
+                    val st = _state.value
+                    val activeLine = if (st.lyrics.isSynced) {
+                        findActiveLyricLine(st.lyrics.lines, pos, st.lyricsOffsetMs)
+                    } else -1
+                    if (dur != st.durMs || activeLine != st.activeLyricIndex) {
+                        _state.update { it.copy(durMs = dur, activeLyricIndex = activeLine) }
                     }
 
-                    val cur = _state.value.currentTrack
+                    val cur = st.currentTrack
                     if (cur != null && listenedAccumMs >= HISTORY_MIN_MS && loggedHistoryTrackId != cur.id) {
                         logPlayHistory(cur, (listenedAccumMs / 1000L).toInt().coerceAtLeast(1))
-                        // Stage 1 prefetch (0 audio bytes): cache next track URL in SQLite after 5s listening
-                        maybePrefetchNextUrl()
                     }
 
-                    // Stage 2 prefetch (last 15s before EOF): warm Chunk 0 for near-gapless auto-advance
-                    if (dur > 15_000L && (dur - pos) <= 15_000L) {
+                    // Single consolidated prefetch 12s before EOF (URL + Chunk 0 in one modem burst!)
+                    if (dur > 12_000L && (dur - pos) <= 12_000L) {
                         maybeWarmNextChunk0()
                     }
                 }
-                delay(250L)
+                // Adaptive cadence: 250ms ONLY while viewing synced karaoke lyrics, 1000ms (1 Hz) otherwise
+                delay(if (fastPositionTick) 250L else 1_000L)
             }
         }
     }
@@ -778,9 +793,10 @@ class PlaybackManager(
     }
 
     /**
-     * Zero-polling background scheduling: replaces the 4 Hz UI loop with at most two one-shot
-     * coroutines (10s listen history + 20s-before-EOF stream prefetch) so screen-off listening
-     * causes zero periodic CPU wakeups.
+     * Ultra-low-power background scheduling:
+     * - One pure-local SQLite history write at +5s (0 network, 0 modem wakeup).
+     * - At most ONE consolidated radio prefetch 12s before EOF (resolving next URL + Chunk 0 in a
+     *   single burst, skipped completely if the next track is offline or already in flash cache).
      */
     private fun scheduleBackgroundTimers() {
         cancelBackgroundTimers()
@@ -795,19 +811,12 @@ class PlaybackManager(
                 delay(remainingForHistory)
                 if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id && loggedHistoryTrackId != cur.id) {
                     logPlayHistory(cur, (HISTORY_MIN_MS / 1000L).toInt())
-                    maybePrefetchNextUrl()
-                }
-            }
-        } else {
-            bgUrlPrefetchJob = scope.launch {
-                if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id) {
-                    maybePrefetchNextUrl()
                 }
             }
         }
 
-        if (dur > 15_000L) {
-            val delayUntilWarm = ((dur - pos) - 15_000L).coerceAtLeast(0L)
+        if (dur > 12_000L) {
+            val delayUntilWarm = ((dur - pos) - 12_000L).coerceAtLeast(0L)
             bgChunkWarmJob = scope.launch {
                 if (delayUntilWarm > 0L) delay(delayUntilWarm)
                 if (controller?.isPlaying == true && _state.value.currentTrack?.id == cur.id) {
@@ -820,8 +829,6 @@ class PlaybackManager(
     private fun cancelBackgroundTimers() {
         bgHistoryJob?.cancel()
         bgHistoryJob = null
-        bgUrlPrefetchJob?.cancel()
-        bgUrlPrefetchJob = null
         bgChunkWarmJob?.cancel()
         bgChunkWarmJob = null
     }
@@ -843,24 +850,7 @@ class PlaybackManager(
         }
     }
 
-    /** Stage 1 (zero audio bytes): caches only the next track's resolved URL in SQLite. */
-    private fun maybePrefetchNextUrl() {
-        val st = _state.value
-        val nextTrack = st.queue.getOrNull(st.currentIndex + 1) ?: return
-        if (prefetchedUrlTrackId == nextTrack.id) return
-        if (app?.trackDownloader?.getPlayableOfflineUri(nextTrack.id) != null) return
-        prefetchedUrlTrackId = nextTrack.id
-        scope.launch(Dispatchers.IO) {
-            repo.resolveStream(
-                trackId = nextTrack.id,
-                dataSaver = dataSaver,
-                bypassCache = false,
-                warmChunk0 = false,
-            )
-        }
-    }
-
-    /** Stage 2 (15s before EOF): warms Chunk 0 into RangeProxy unless already in flash SimpleCache. */
+    /** Consolidated prefetch (12s before EOF): resolves URL + warms Chunk 0 in one radio burst. */
     private fun maybeWarmNextChunk0() {
         val st = _state.value
         val nextTrack = st.queue.getOrNull(st.currentIndex + 1) ?: return

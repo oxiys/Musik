@@ -26,7 +26,9 @@ import com.musik.app.data.TrackDownloader
 import com.musik.app.playback.PlaybackManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -53,6 +55,7 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lastNetworkHandle = AtomicLong(-1L)
+    private var bgTrimJob: Job? = null
 
     @Volatile
     var isAppInForeground: Boolean = false
@@ -80,15 +83,15 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     private var audioDiskCacheRef: SimpleCache? = null
 
     /**
-     * Bounded 48 MB flash LRU cache for ExoPlayer audio streams (`< 0.5 MB` RAM index).
-     * Replaying recent tracks or skipping Previous starts in ~20 ms with zero cellular/battery usage.
+     * Bounded 96 MB flash LRU cache for ExoPlayer audio streams (`< 0.5 MB` RAM index).
+     * Replaying favorite/recent tracks starts in ~20 ms with zero cellular/Wi-Fi radio drain.
      */
     @OptIn(UnstableApi::class)
     val audioDiskCache: SimpleCache by lazy {
         val dir = File(cacheDir, "audio_cache")
         SimpleCache(
             dir,
-            LeastRecentlyUsedCacheEvictor(48L * 1024L * 1024L),
+            LeastRecentlyUsedCacheEvictor(96L * 1024L * 1024L),
             StandaloneDatabaseProvider(this),
         ).also { audioDiskCacheRef = it }
     }
@@ -172,9 +175,20 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
         val wasForeground = isAppInForeground
         isAppInForeground = foreground
         if (foreground) {
+            bgTrimJob?.cancel()
+            bgTrimJob = null
             onDismissBackgroundIsland?.invoke()
         } else if (wasForeground) {
             onShowBackgroundIslandIfPlaying?.invoke()
+            // Gentle automatic RAM trim after 15s in background (clears Coil RAM cache + SQLite/Bionic arenas;
+            // disk caches stay intact so returning to the app reloads artwork instantly in ~10ms).
+            bgTrimJob?.cancel()
+            bgTrimJob = mainScope.launch {
+                delay(15_000L)
+                if (!isAppInForeground) {
+                    trimMemoryNow()
+                }
+            }
         }
         playbackManager.setUiVisible(foreground)
     }

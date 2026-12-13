@@ -45,6 +45,11 @@
     <string name="settings_desc">Impostazioni</string>
     <string name="feed_home">Home</string>
     <string name="feed_explore">Esplora</string>
+    <string name="home_quick_picks">Riprendi ad ascoltare</string>
+    <string name="home_your_artists">I tuoi artisti</string>
+    <string name="home_for_you">Scelti per te</string>
+    <string name="home_based_on">In base a %1$s</string>
+    <string name="home_heavy_rotation">Più ascoltati</string>
     <string name="home_feed_error">Impossibile caricare il feed:\n%1$s</string>
     <string name="engine_init_error">Errore avvio motore Musik</string>
 

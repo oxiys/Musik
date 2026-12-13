@@ -185,12 +185,15 @@ class MainActivity : ComponentActivity() {
                             when (ui.activeTab) {
                         "home" -> HomeScreen(
                             ui = ui,
+                            currentTrackId = playback.currentTrack?.id,
                             pcConnected = connectState.isConnected,
                             onSetFeedMode = vm::setFeedMode,
                             onRefresh = {
-                                if (ui.feedMode == 0) vm.refreshHome() else vm.refreshExplore()
+                                if (ui.feedMode == 0) vm.refreshHome(forcePersonalRefresh = true) else vm.refreshExplore()
                             },
                             onOpenItem = vm::openShelfItem,
+                            onPlayTrack = { vm.playSingleWithRadio(it) },
+                            onOpenArtist = vm::openTrackArtist,
                             onOpenConnect = { vm.openConnect(true) },
                             bottomPadding = contentBottomPad,
                         )
@@ -290,17 +293,17 @@ class MainActivity : ComponentActivity() {
 
                             // Floating Mini-Player docked cleanly above Bottom Nav Bar
                             playback.currentTrack?.let { track ->
-                                val dur = playback.durMs.coerceAtLeast(1L)
-                                val prog = (playback.posMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
                                 Box(modifier = Modifier.align(Alignment.BottomCenter)) {
                                     FloatingMiniPlayer(
                                         track = track,
                                         isPlaying = playback.isPlaying,
                                         isLoading = playback.isLoading,
-                                        progress = prog,
+                                        durMs = playback.durMs,
+                                        positionMsFlow = vm.positionMs,
                                         onOpenNowPlaying = { vm.openNowPlaying(true) },
                                         onTogglePlay = vm::togglePlayPause,
                                         onNext = vm::next,
+                                        onPrevious = vm::previous,
                                     )
                                 }
                             }
@@ -327,6 +330,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         NowPlayingSheet(
                             playback = playback,
+                            positionMsFlow = vm.positionMs,
                             likedIds = ui.likedIds,
                             downloadedIds = downloadedIds,
                             downloadingIds = downloadingIds,
@@ -343,8 +347,10 @@ class MainActivity : ComponentActivity() {
                             onToggleDownload = vm::toggleDownload,
                             onPlayQueueIndex = vm::playQueueIndex,
                             onAdjustLyricsOffset = vm::adjustLyricsOffset,
+                            onFastTickChanged = vm::setFastPositionTick,
                             onRetryLyrics = vm::retryLyrics,
                             onHandoffToPc = vm::handoffPhoneToPc,
+                            onOpenArtist = vm::openTrackArtist,
                         )
                     }
 

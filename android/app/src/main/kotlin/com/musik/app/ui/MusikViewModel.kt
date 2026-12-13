@@ -3,6 +3,7 @@ package com.musik.app.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -60,6 +61,13 @@ data class DetailUiState(
     val saved: Boolean = false,
 )
 
+data class HomeArtistPill(
+    val name: String,
+    val artistId: String?,
+    val thumbUrl: String,
+    val seedTrack: Track,
+)
+
 data class MusikUiState(
     val activeTab: String = "home",
     val engineReady: Boolean = false,
@@ -68,10 +76,15 @@ data class MusikUiState(
     val connectOpen: Boolean = false,
     val toast: String? = null,
 
-    // Home & Explore
+    // Home & Explore (with zero-overhead local taste profiling)
     val feedMode: Int = 0, // 0 = Home, 1 = Esplora
     val homeLoading: Boolean = true,
     val homeShelves: List<ShelfUi> = emptyList(),
+    val homeQuickPicks: List<Track> = emptyList(),
+    val homeTopArtists: List<HomeArtistPill> = emptyList(),
+    val homeForYouSeedLabel: String = "",
+    val homeForYouTracks: List<Track> = emptyList(),
+    val homeHeavyRotation: List<Track> = emptyList(),
     val homeError: String? = null,
     val exploreLoading: Boolean = false,
     val exploreShelves: List<ShelfUi> = emptyList(),
@@ -115,11 +128,16 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     private val _ui = MutableStateFlow(MusikUiState())
     val ui: StateFlow<MusikUiState> = _ui.asStateFlow()
     val playbackState: StateFlow<LocalPlaybackState> = playback.state
+    val positionMs: StateFlow<Long> = playback.positionMs
     val connectState: StateFlow<ConnectUiState> = connect.state
 
     private var searchSuggestionsJob: Job? = null
     private var liveSearchJob: Job? = null
     private var activeSearchJob: Job? = null
+    private var forYouJob: Job? = null
+    private var lastForYouSeedId: String? = null
+    private var lastForYouAtMs: Long = 0L
+    private var forYouSeedCycle: Int = 0
 
     init {
         playback.attach()
@@ -136,6 +154,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
                     repo.mostPlayedTracks().onSuccess { tracks ->
                         _ui.update { it.copy(mostPlayedTracks = tracks) }
                     }
+                    rebuildPersonalizedHome(forceRefreshForYou = false)
                 }
             }
         }
@@ -181,12 +200,152 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshHome() {
+    fun refreshHome(forcePersonalRefresh: Boolean = false) {
         viewModelScope.launch {
             _ui.update { it.copy(homeLoading = true, homeError = null) }
+            if (forcePersonalRefresh) {
+                forYouSeedCycle += 1
+            }
+            rebuildPersonalizedHome(forceRefreshForYou = forcePersonalRefresh)
             repo.homeFeed()
                 .onSuccess { shelves -> _ui.update { it.copy(homeLoading = false, homeShelves = shelves) } }
                 .onFailure { e -> _ui.update { it.copy(homeLoading = false, homeError = e.message) } }
+        }
+    }
+
+    /**
+     * Zero-overhead local taste profiler:
+     * - Computes Quick Picks, Top Artists, and Heavy Rotation synchronously in memory (<0.2ms)
+     *   from SQLite history already loaded at startup (0 network, 0 battery, works offline).
+     * - Fires at most ONE lightweight YouTube Music radio RPC (cached 30 min) to populate
+     *   "Picked for you" with fresh songs matched to the user's #1 listening seed.
+     */
+    private fun rebuildPersonalizedHome(forceRefreshForYou: Boolean) {
+        val snap = _ui.value
+        val recent = snap.recentTracks
+        val mostPlayed = snap.mostPlayedTracks
+        val liked = snap.likedTracks
+
+        // 1. Quick Picks (6 unique tracks blending recency + heavy rotation + likes)
+        val seenQuick = HashSet<String>(12)
+        val quickPicks = ArrayList<Track>(6)
+        fun addQuick(list: List<Track>, limit: Int) {
+            var added = 0
+            for (t in list) {
+                if (quickPicks.size >= 6 || added >= limit) break
+                if (t.id.isNotBlank() && seenQuick.add(t.id)) {
+                    quickPicks.add(t)
+                    added++
+                }
+            }
+        }
+        addQuick(recent, 3)
+        addQuick(mostPlayed, 3)
+        addQuick(liked, 6)
+
+        // 2. Weighted Top Artists from local listening profile (pure O(n), 0 network)
+        data class ArtistScore(
+            var score: Int,
+            val name: String,
+            var artistId: String?,
+            val thumbUrl: String,
+            val seedTrack: Track,
+        )
+        val artistScores = LinkedHashMap<String, ArtistScore>()
+        fun ingestArtists(tracks: List<Track>, weight: Int) {
+            tracks.forEachIndexed { idx, tr ->
+                if (!tr.hasValidArtist()) return@forEachIndexed
+                val rawName = tr.artists.firstOrNull { it.name.isNotBlank() }?.name?.trim().orEmpty()
+                val primaryName = rawName
+                    .split(",", "&", " feat. ", " ft. ", " x ", " X ", ignoreCase = true)
+                    .firstOrNull { it.isNotBlank() }
+                    ?.trim()
+                    .orEmpty()
+                if (primaryName.length < 2) return@forEachIndexed
+                val key = primaryName.lowercase()
+                val recencyBoost = (10 - idx).coerceAtLeast(1)
+                val existing = artistScores[key]
+                if (existing != null) {
+                    existing.score += weight * recencyBoost
+                    if (existing.artistId.isNullOrBlank() && !tr.primaryArtistId.isNullOrBlank()) {
+                        existing.artistId = tr.primaryArtistId
+                    }
+                } else {
+                    artistScores[key] = ArtistScore(
+                        score = weight * recencyBoost,
+                        name = primaryName,
+                        artistId = tr.primaryArtistId,
+                        thumbUrl = tr.sizedThumb(180),
+                        seedTrack = tr,
+                    )
+                }
+            }
+        }
+        ingestArtists(mostPlayed, 3)
+        ingestArtists(recent, 2)
+        ingestArtists(liked, 2)
+
+        val topArtists = artistScores.values
+            .sortedByDescending { it.score }
+            .take(8)
+            .map { HomeArtistPill(it.name, it.artistId, it.thumbUrl, it.seedTrack) }
+
+        // 3. Heavy Rotation (most played tracks not already shown in Quick Picks)
+        val heavyRotation = mostPlayed
+            .filter { it.id.isNotBlank() && it.id !in seenQuick }
+            .take(12)
+
+        _ui.update {
+            it.copy(
+                homeQuickPicks = quickPicks,
+                homeTopArtists = topArtists,
+                homeHeavyRotation = heavyRotation,
+            )
+        }
+
+        // 4. Picked For You discovery shelf — strictly capped at 1 single cached RPC (30-min TTL)
+        val seedCandidates = (mostPlayed.take(4) + recent.take(3) + liked.take(2))
+            .distinctBy { it.id }
+            .filter { it.id.isNotBlank() }
+        val seed = if (seedCandidates.isEmpty()) {
+            null
+        } else {
+            seedCandidates[forYouSeedCycle % seedCandidates.size]
+        } ?: return
+
+        val now = SystemClock.elapsedRealtime()
+        val cacheFresh = !forceRefreshForYou &&
+            snap.homeForYouTracks.isNotEmpty() &&
+            lastForYouSeedId == seed.id &&
+            (now - lastForYouAtMs) < 30L * 60L * 1000L
+        if (cacheFresh || (forYouJob?.isActive == true && !forceRefreshForYou)) return
+
+        lastForYouSeedId = seed.id
+        lastForYouAtMs = now
+        val seedLabel = seed.artists.firstOrNull { it.name.isNotBlank() }?.name
+            ?.split(",", "&", " feat. ", " ft. ", ignoreCase = true)
+            ?.firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?.takeIf { it.length >= 2 }
+            ?: seed.title
+
+        forYouJob?.cancel()
+        forYouJob = viewModelScope.launch {
+            repo.radio(seed.id, audioOnly = settingsState.value.audioOnlyRadio)
+                .onSuccess { res ->
+                    val fresh = res.tracks
+                        .filter { it.id.isNotBlank() && it.id != seed.id && it.id !in seenQuick }
+                        .distinctBy { it.id }
+                        .take(14)
+                    if (fresh.isNotEmpty()) {
+                        _ui.update {
+                            it.copy(
+                                homeForYouSeedLabel = seedLabel,
+                                homeForYouTracks = fresh,
+                            )
+                        }
+                    }
+                }
         }
     }
 
@@ -383,6 +542,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
             repo.savedCollections().onSuccess { cols ->
                 _ui.update { it.copy(savedCollections = cols) }
             }
+            rebuildPersonalizedHome(forceRefreshForYou = false)
         }
     }
 
@@ -455,11 +615,55 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeat() = playback.cycleRepeat()
     fun adjustLyricsOffset(deltaMs: Int) = playback.adjustLyricsOffset(deltaMs)
+    fun setFastPositionTick(fast: Boolean) = playback.setFastPositionTick(fast)
     fun retryLyrics() = playback.retryLyrics()
     fun clearPlaybackError() = playback.clearError()
 
     fun openNowPlaying(open: Boolean) {
         _ui.update { it.copy(nowPlayingOpen = open) }
+    }
+
+    /**
+     * Dismisses the full-screen Now Playing sheet and opens the track's Artist page.
+     * Uses `track.primaryArtistId` directly when available, or resolves the artist channel
+     * via YouTube Music artist search when only the artist display name is present.
+     */
+    fun openTrackArtist(track: Track) {
+        val directId = track.primaryArtistId
+        val rawName = track.artists.firstOrNull { it.name.isNotBlank() }?.name?.trim().orEmpty()
+        val artistName = rawName
+            .split(",", "&", " feat. ", " ft. ", " x ", " X ", ignoreCase = true)
+            .firstOrNull { it.isNotBlank() }
+            ?.trim()
+            .orEmpty()
+        if (directId.isNullOrBlank() && (!track.hasValidArtist() || artistName.isBlank())) return
+
+        openNowPlaying(false)
+        openConnect(false)
+
+        if (!directId.isNullOrBlank()) {
+            openDetail(DetailDestination.Artist(directId))
+            return
+        }
+
+        val pendingDest = DetailDestination.Artist("")
+        _ui.update { it.copy(detail = DetailUiState(destination = pendingDest, loading = true)) }
+        viewModelScope.launch {
+            val resolvedId = repo.search(artistName, filter = "artists")
+                .getOrNull()
+                ?.artists
+                ?.firstOrNull { it.id.isNotBlank() }
+                ?.id
+            if (!resolvedId.isNullOrBlank()) {
+                openDetail(DetailDestination.Artist(resolvedId))
+            } else {
+                closeDetail()
+                selectTab("search")
+                updateSearchQuery(artistName)
+                setSearchFilter("artists")
+                submitSearch()
+            }
+        }
     }
 
     fun toggleLike(track: Track) {

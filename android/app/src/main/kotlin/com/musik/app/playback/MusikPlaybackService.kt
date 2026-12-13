@@ -94,12 +94,12 @@ class MusikPlaybackService : MediaSessionService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 30_000,
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 120_000,
                 /* bufferForPlaybackMs = */ 300,
                 /* bufferForPlaybackAfterRebufferMs = */ 1_500,
             )
-            .setTargetBufferBytes(4 * 1024 * 1024) // Strict 4 MiB audio buffer cap (~3 min Opus)
+            .setTargetBufferBytes(4 * 1024 * 1024) // Strict 4 MiB RAM cap; burst-fetches up to 2 min so modem sleeps
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
@@ -114,7 +114,7 @@ class MusikPlaybackService : MediaSessionService() {
             .build()
 
         val upstreamFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
-            .setUserAgent("Musik/0.1.7 (Android)")
+            .setUserAgent("Musik/0.1.8 (Android)")
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(app.audioDiskCache)
@@ -128,7 +128,8 @@ class MusikPlaybackService : MediaSessionService() {
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
+            // WAKE_MODE_LOCAL holds only a CPU partial wake lock during playback (zero continuous Wi-Fi lock!)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         exoPlayer = exo
 

@@ -196,6 +196,12 @@ object MusikIcons {
         }
     }
 
+    val ChevronRight: ImageVector by lazy {
+        strokeIcon("ChevronRight", 2.2f) {
+            moveTo(9f, 5f); lineTo(16f, 12f); lineTo(9f, 19f)
+        }
+    }
+
     val Close: ImageVector by lazy {
         strokeIcon("Close", 2.2f) {
             moveTo(6f, 6f); lineTo(18f, 18f)

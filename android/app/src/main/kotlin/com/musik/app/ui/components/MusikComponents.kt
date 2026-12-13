@@ -5,6 +5,7 @@ import com.musik.app.R
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -18,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,9 +48,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +62,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,12 +81,18 @@ import com.musik.app.data.Track
 import com.musik.app.data.formatDurationSec
 import com.musik.app.ui.theme.MusikColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+/**
+ * LTPO-friendly marquee: scrolls smoothly ONCE to reveal a long title and then stops cleanly
+ * so 1–120 Hz LTPO OLED screens (e.g. Pixel 10 Pro) drop straight back to 1–10 Hz with 0% GPU.
+ */
 fun Modifier.slowMarquee(): Modifier = basicMarquee(
-    iterations = Int.MAX_VALUE,
+    iterations = 1,
     initialDelayMillis = 1200,
-    repeatDelayMillis = 1800,
+    repeatDelayMillis = 2000,
     spacing = MarqueeSpacing(36.dp),
     velocity = 24.dp,
 )
@@ -218,7 +232,7 @@ fun TrackRowItem(
                 ),
                 color = if (isPlaying) accent else MusikColors.Text1,
                 maxLines = 1,
-                modifier = Modifier.slowMarquee(),
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             val artistText = artistLabel(track)
@@ -504,19 +518,33 @@ fun Mp3BottomNavBar(
 
 /**
  * Floating Apple-style Mini-Player pill sitting cleanly above the Bottom Nav Bar.
+ * Supports smooth horizontal swipe gestures: swipe left -> next track, swipe right -> previous track.
  */
 @Composable
 fun FloatingMiniPlayer(
     track: Track,
     isPlaying: Boolean,
     isLoading: Boolean,
-    progress: Float,
+    durMs: Long,
+    positionMsFlow: StateFlow<Long>,
     onOpenNowPlaying: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val dragOffsetPx = remember(track.id) { Animatable(0f) }
+    val thresholdPx = with(density) { 54.dp.toPx() }
+    val maxShiftPx = with(density) { 64.dp.toPx() }
+
+    val shiftRatio = (abs(dragOffsetPx.value) / thresholdPx).coerceIn(0f, 1f)
+    val swipingLeft = dragOffsetPx.value < -6f
+    val swipingRight = dragOffsetPx.value > 6f
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -524,76 +552,180 @@ fun FloatingMiniPlayer(
             .clip(RoundedCornerShape(16.dp))
             .background(MusikColors.SurfaceGlass.copy(alpha = 0.96f))
             .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpenNowPlaying),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MusikArtwork(
-                url = track.sizedThumb(112),
-                contentDescription = track.title,
-                decodePx = 112,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.size(44.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MusikColors.Text1,
-                    maxLines = 1,
-                    modifier = Modifier.slowMarquee(),
-                )
-                Text(
-                    text = artistLabel(track),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MusikColors.Text2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            .pointerInput(track.id) {
+                var crossedThreshold = false
+                detectHorizontalDragGestures(
+                    onDragStart = { crossedThreshold = false },
+                    onDragEnd = {
+                        val finalOffset = dragOffsetPx.value
+                        when {
+                            finalOffset <= -thresholdPx -> onNext()
+                            finalOffset >= thresholdPx -> onPrevious()
+                        }
+                        scope.launch {
+                            dragOffsetPx.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.72f,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                            )
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            dragOffsetPx.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.76f,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                            )
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        val nextVal = (dragOffsetPx.value + dragAmount * 0.65f)
+                            .coerceIn(-maxShiftPx * 1.4f, maxShiftPx * 1.4f)
+                        val nowCrossed = abs(nextVal) >= thresholdPx
+                        if (nowCrossed && !crossedThreshold) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        crossedThreshold = nowCrossed
+                        scope.launch { dragOffsetPx.snapTo(nextVal) }
+                    },
                 )
             }
-            IconButton(onClick = onTogglePlay, modifier = Modifier.size(40.dp)) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        color = accent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp),
-                    )
-                } else {
+            .clickable(onClick = onOpenNowPlaying),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle directional skip cue peeking behind the sliding track info
+            if (swipingRight) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 16.dp)
+                        .alpha(shiftRatio),
+                ) {
                     Icon(
-                        imageVector = if (isPlaying) MusikIcons.Pause else MusikIcons.Play,
-                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = MusikColors.Text1,
-                        modifier = Modifier.size(22.dp),
+                        imageVector = MusikIcons.Previous,
+                        contentDescription = stringResource(R.string.previous),
+                        tint = if (shiftRatio >= 0.99f) accent else MusikColors.Text2,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
-                Icon(
-                    imageVector = MusikIcons.Next,
-                    contentDescription = stringResource(R.string.next),
-                    tint = MusikColors.Text2,
-                    modifier = Modifier.size(20.dp),
-                )
+            if (swipingLeft) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 94.dp)
+                        .alpha(shiftRatio),
+                ) {
+                    Icon(
+                        imageVector = MusikIcons.Next,
+                        contentDescription = stringResource(R.string.next),
+                        tint = if (shiftRatio >= 0.99f) accent else MusikColors.Text2,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            translationX = (dragOffsetPx.value * 0.65f).coerceIn(-maxShiftPx, maxShiftPx)
+                            alpha = 1f - shiftRatio * 0.25f
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MusikArtwork(
+                        url = track.sizedThumb(112),
+                        contentDescription = track.title,
+                        decodePx = 112,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(44.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MusikColors.Text1,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = artistLabel(track),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MusikColors.Text2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(onClick = onTogglePlay, modifier = Modifier.size(40.dp)) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isPlaying) MusikIcons.Pause else MusikIcons.Play,
+                            contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                            tint = MusikColors.Text1,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        imageVector = MusikIcons.Next,
+                        contentDescription = stringResource(R.string.next),
+                        tint = MusikColors.Text2,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
+        MiniPlayerProgressBar(
+            durMs = durMs,
+            positionMsFlow = positionMsFlow,
+            accent = accent,
+        )
+    }
+}
+
+/** Isolated leaf composable collecting `positionMsFlow` so the mini-player card never recomposes on ticks. */
+@Composable
+private fun MiniPlayerProgressBar(
+    durMs: Long,
+    positionMsFlow: StateFlow<Long>,
+    accent: Color,
+) {
+    val posMs by positionMsFlow.collectAsState()
+    val progress = (posMs.toFloat() / durMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(MusikColors.Surface2),
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(progress)
                 .height(2.5.dp)
-                .background(MusikColors.Surface2),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                    .height(2.5.dp)
-                    .background(accent),
-            )
-        }
+                .background(accent),
+        )
     }
 }
 
