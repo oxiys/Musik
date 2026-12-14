@@ -334,7 +334,7 @@ export component SettingsPage inherits Rectangle {
 
                     SettingRow {
                         label: "Qualità audio";
-                        description: "Alta: Opus 160k (251) → AAC 128k (140). Risparmio: 50–70k.";
+                        description: "Decoder in-process libmpv · FFmpeg WASAPI. Alta: Opus 160k (251) → AAC 128k (140). Risparmio: 50–70k.";
                         HorizontalLayout {
                             spacing: Theme.sp-2;
                             PillButton { label: "Alta"; selected: SettingsState.audio-quality == 0; clicked => { SettingsState.apply-audio-quality(0); } }
@@ -439,6 +439,17 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
+                        label: "Dynamic Island sul desktop";
+                        description: "Mostra la pillola flottante in alto al centro dello schermo (scorciatoia Ctrl+M).";
+                        GlassSwitch {
+                            checked: SettingsState.mini-visible;
+                            toggled(_) => { NowPlaying.toggle-mini-player(); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
                         label: "Riduci nel tray alla chiusura";
                         description: "Chiudere la finestra continua la riproduzione in background.";
                         GlassSwitch {
@@ -463,10 +474,18 @@ export component SettingsPage inherits Rectangle {
                     SettingRow {
                         label: "Scorciatoie da tastiera";
                         description: "Visualizza l'elenco completo dei tasti rapidi (Spazio, L, Q, H, F, E, Ctrl+F, ?).";
-                        PillButton {
-                            label: "Mostra scorciatoie (?)";
-                            icon: "keyboard";
-                            clicked => { AppUi.shortcuts-open = true; }
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton {
+                                label: "Mostra scorciatoie (?)";
+                                icon: "keyboard";
+                                clicked => { AppUi.shortcuts-open = true; }
+                            }
+                            PillButton {
+                                label: "Esci da Musik";
+                                icon: "power";
+                                clicked => { AppUi.quit-app(); }
+                            }
                         }
                     }
                 }
@@ -645,8 +664,33 @@ export component SettingsPage inherits Rectangle {
                     }
 
                     SettingRow {
+                        label: SettingsState.update-available
+                            ? "Aggiornamento disponibile: v\{SettingsState.update-version}"
+                            : "Aggiornamenti app (GitHub Releases)";
+                        description: SettingsState.update-status-text != ""
+                            ? SettingsState.update-status-text
+                            : "Controllo automatico silenzioso ogni 30 giorni all'avvio (zero processi in background).";
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            if SettingsState.update-available : PrimaryButton {
+                                label: "Apri v\{SettingsState.update-version}";
+                                icon: "download";
+                                clicked => { SettingsState.update-dialog-open = true; }
+                            }
+                            PillButton {
+                                label: SettingsState.update-checking ? "Controllo…" : "Verifica aggiornamenti";
+                                icon: "refresh";
+                                enabled: !SettingsState.update-checking;
+                                clicked => { SettingsState.check-for-updates(); }
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
                         label: "Musik v\{SettingsState.app-version} (GPL-3.0)";
-                        description: "Ultimo livello di estrazione: \{SettingsState.last-extract-source}";
+                        description: "Motore audio: libmpv FFmpeg WASAPI · Ultima estrazione: \{SettingsState.last-extract-source}";
                         HorizontalLayout {
                             spacing: Theme.sp-2;
                             PrimaryButton { label: "Health check"; icon: "refresh"; clicked => { SettingsState.run-health-check(); } }

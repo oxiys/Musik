@@ -1,11 +1,12 @@
+use crate::updater;
 use chrono::Utc;
 use glassmusic_connect::{ConnectHandle, ConnectServer, RemoteTrack, generate_token};
 use glassmusic_core::{
-    AppSettings, Command, DirectLibraryImport, EnqueuePos, EqPreset, ExportedPlaylist,
-    ExtractSource, HealthStatus, ImportSummary, LyricsKind, LyricsModel, PageRef,
-    PendingPlaylistImport, PlayState, PrevAction, QueueManager, QueueSource, ResolvedStream,
-    SearchFilter, SleepTimerMode, ThemeMode, Track, TrackId, TrackInfo, UiPatch, extract_accent,
-    format_duration_s,
+    AppSettings, AppUpdateInfo, Command, DirectLibraryImport, EnqueuePos, EqPreset,
+    ExportedPlaylist, ExtractSource, HealthStatus, HomeArtistPill, HomePersonalization,
+    ImportSummary, LyricsKind, LyricsModel, PageRef, PendingPlaylistImport, PlayState, PrevAction,
+    QueueManager, QueueSource, ResolvedStream, SearchFilter, SleepTimerMode, ThemeMode, Track,
+    TrackId, TrackInfo, UiPatch, extract_accent, format_duration_s, is_placeholder_artist_name,
 };
 use glassmusic_lyrics::{LyricsClient, find_active_line, parse_youtube_captions_xml};
 use glassmusic_player::{MpvPlayer, PlayerCmd, PlayerEvent};
@@ -20,6 +21,8 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 const HEALTH_CHECK_INTERVAL_SECS: i64 = 24 * 3600;
+const UPDATE_CHECK_INTERVAL_SECS: i64 = 30 * 24 * 3600;
+const FOR_YOU_CACHE_SECS: u64 = 30 * 60;
 const PREFETCH_THRESHOLD_MS: u64 = 20_000;
 
 pub type PatchSink = Arc<dyn Fn(UiPatch) + Send + Sync + 'static>;
@@ -83,6 +86,15 @@ enum InternalMsg {
         shuffle: bool,
     },
     ImportFinished(Result<ImportSummary, String>),
+    HomeForYouLoaded {
+        seed_label: String,
+        tracks: Vec<Track>,
+    },
+    UpdateCheckFinished {
+        manual: bool,
+        result: Result<Option<AppUpdateInfo>, String>,
+    },
+    UpdateDownloadFinished(Result<(), String>),
 }
 
 /// Core application state controller running on the 2-worker Tokio runtime.
@@ -145,6 +157,11 @@ pub struct AppController {
     dark_mode: bool,
     sleep_timer_mode: SleepTimerMode,
     sleep_deadline: Option<Instant>,
+    pending_update: Option<AppUpdateInfo>,
+    update_checking: bool,
+    update_downloading: bool,
+    last_for_you_fetch: Option<(Instant, String, Vec<Track>)>,
+    last_home_personal: HomePersonalization,
     shutdown_ack: Option<std::sync::mpsc::SyncSender<()>>,
 }
 
@@ -261,6 +278,11 @@ impl AppController {
             dark_mode,
             sleep_timer_mode: SleepTimerMode::Off,
             sleep_deadline: None,
+            pending_update: None,
+            update_checking: false,
+            update_downloading: false,
+            last_for_you_fetch: None,
+            last_home_personal: HomePersonalization::default(),
             shutdown_ack: Some(shutdown_ack),
         };
 
@@ -373,7 +395,8 @@ impl AppController {
             }
         }
 
-        // Load Home feed immediately
+        // Load Home feed immediately + zero-overhead local taste profiler
+        self.rebuild_personalized_home(false).await;
         self.fetch_home();
 
         // Persist visitorData asynchronously so anonymous Home stays coherent across sessions
@@ -393,6 +416,11 @@ impl AppController {
         let now = Utc::now().timestamp();
         if now - self.settings.last_health_check_utc >= HEALTH_CHECK_INTERVAL_SECS {
             self.spawn_health_check();
+        }
+
+        // Silent lazy GitHub Releases update check (at most once every 30 days on launch, 0 background drain)
+        if now - self.settings.last_update_check_utc >= UPDATE_CHECK_INTERVAL_SECS {
+            self.spawn_update_check(false);
         }
 
         // Weekly yt-dlp -U update if already installed
@@ -807,6 +835,79 @@ impl AppController {
                     )));
                 }
             }
+            Command::OpenPlaylistPicker(track) => {
+                let member_playlist_ids = self
+                    .store
+                    .playlist_ids_for_track(track.id.clone())
+                    .await
+                    .unwrap_or_default();
+                if let Ok(all) = self.store.list_playlists().await {
+                    (self.emit)(UiPatch::LocalPlaylists(all));
+                }
+                (self.emit)(UiPatch::PlaylistPickerLoaded {
+                    track,
+                    member_playlist_ids,
+                });
+            }
+            Command::ToggleTrackInPlaylist { playlist_id, track } => {
+                if let Ok(added) = self
+                    .store
+                    .toggle_track_in_playlist(playlist_id, track.clone())
+                    .await
+                {
+                    if let Ok(all) = self.store.list_playlists().await {
+                        (self.emit)(UiPatch::LocalPlaylists(all));
+                    }
+                    let member_playlist_ids = self
+                        .store
+                        .playlist_ids_for_track(track.id.clone())
+                        .await
+                        .unwrap_or_default();
+                    (self.emit)(UiPatch::PlaylistPickerLoaded {
+                        track: track.clone(),
+                        member_playlist_ids,
+                    });
+                    if self.nav_history.get(self.nav_index)
+                        == Some(&PageRef::LocalPlaylist(playlist_id))
+                        && let Ok((Some(pl), tracks)) =
+                            self.store.get_playlist_tracks(playlist_id).await
+                    {
+                        (self.emit)(UiPatch::LocalPlaylistTracks {
+                            playlist: pl,
+                            tracks,
+                        });
+                    }
+                    (self.emit)(UiPatch::Toast(if added {
+                        format!("«{}» aggiunto alla playlist", track.title)
+                    } else {
+                        format!("«{}» rimosso dalla playlist", track.title)
+                    }));
+                }
+            }
+            Command::CreatePlaylistAndAddTrack { name, track } => {
+                let clean = name.trim().to_owned();
+                if !clean.is_empty()
+                    && let Ok(pl) = self.store.create_playlist(clean, None).await
+                {
+                    let _ = self.store.add_track_to_playlist(pl.id, track.clone()).await;
+                    if let Ok(all) = self.store.list_playlists().await {
+                        (self.emit)(UiPatch::LocalPlaylists(all));
+                    }
+                    let member_playlist_ids = self
+                        .store
+                        .playlist_ids_for_track(track.id.clone())
+                        .await
+                        .unwrap_or_default();
+                    (self.emit)(UiPatch::PlaylistPickerLoaded {
+                        track: track.clone(),
+                        member_playlist_ids,
+                    });
+                    (self.emit)(UiPatch::Toast(format!(
+                        "Playlist «{}» creata e brano salvato",
+                        pl.name
+                    )));
+                }
+            }
             Command::MoveTrackInPlaylist {
                 playlist_id,
                 from,
@@ -1059,6 +1160,12 @@ impl AppController {
                     "Verifica estrazione in corso…",
                 )));
                 self.spawn_health_check();
+            }
+            Command::CheckForUpdates { manual } => {
+                self.spawn_update_check(manual);
+            }
+            Command::DownloadAndInstallUpdate => {
+                self.spawn_update_download();
             }
             Command::ConfirmYtDlpDownload(confirmed) => {
                 if confirmed {
@@ -1491,6 +1598,7 @@ impl AppController {
                         if let Ok(saved) = self.store.list_saved_collections().await {
                             (self.emit)(UiPatch::SavedCollections(saved));
                         }
+                        self.rebuild_personalized_home(false).await;
                         (self.emit)(UiPatch::Toast(format_import_summary(&summary)));
                     }
                     Err(err) => {
@@ -1498,7 +1606,291 @@ impl AppController {
                     }
                 }
             }
+            InternalMsg::HomeForYouLoaded { seed_label, tracks } => {
+                self.last_for_you_fetch =
+                    Some((Instant::now(), seed_label.clone(), tracks.clone()));
+                self.last_home_personal.for_you_seed = seed_label;
+                self.last_home_personal.for_you_tracks = tracks;
+                (self.emit)(UiPatch::HomePersonalized(self.last_home_personal.clone()));
+            }
+            InternalMsg::UpdateCheckFinished { manual, result } => {
+                self.update_checking = false;
+                self.settings.last_update_check_utc = Utc::now().timestamp();
+                let _ = self.store.save_settings(self.settings.clone()).await;
+                match result {
+                    Ok(Some(info)) => {
+                        let ver = info.version.clone();
+                        self.pending_update = Some(info.clone());
+                        (self.emit)(UiPatch::UpdateAvailable(Some(info)));
+                        (self.emit)(UiPatch::UpdateStatus {
+                            checking: false,
+                            downloading: false,
+                            progress_pct: 0,
+                            status_text: format!("Nuova versione v{ver} disponibile su GitHub."),
+                        });
+                        if manual {
+                            (self.emit)(UiPatch::Toast(format!("Disponibile Musik v{ver}!")));
+                        }
+                    }
+                    Ok(None) => {
+                        self.pending_update = None;
+                        (self.emit)(UiPatch::UpdateAvailable(None));
+                        (self.emit)(UiPatch::UpdateStatus {
+                            checking: false,
+                            downloading: false,
+                            progress_pct: 0,
+                            status_text: format!(
+                                "Sei già sull'ultima versione (v{}).",
+                                env!("CARGO_PKG_VERSION")
+                            ),
+                        });
+                        if manual {
+                            (self.emit)(UiPatch::Toast(format!(
+                                "Musik v{} è già aggiornata",
+                                env!("CARGO_PKG_VERSION")
+                            )));
+                        }
+                    }
+                    Err(err) => {
+                        (self.emit)(UiPatch::UpdateStatus {
+                            checking: false,
+                            downloading: false,
+                            progress_pct: 0,
+                            status_text: if manual {
+                                format!("Controllo non riuscito: {err}")
+                            } else {
+                                String::new()
+                            },
+                        });
+                        if manual {
+                            (self.emit)(UiPatch::Toast(format!(
+                                "Impossibile verificare aggiornamenti: {err}"
+                            )));
+                        }
+                    }
+                }
+            }
+            InternalMsg::UpdateDownloadFinished(res) => {
+                self.update_downloading = false;
+                match res {
+                    Ok(()) => {
+                        (self.emit)(UiPatch::UpdateStatus {
+                            checking: false,
+                            downloading: false,
+                            progress_pct: 100,
+                            status_text: String::from("Aggiornamento pronto, riavvio in corso…"),
+                        });
+                        let _ = self.cmd_tx.send(Command::Quit);
+                    }
+                    Err(err) => {
+                        (self.emit)(UiPatch::UpdateStatus {
+                            checking: false,
+                            downloading: false,
+                            progress_pct: 0,
+                            status_text: format!("Aggiornamento non riuscito: {err}"),
+                        });
+                        (self.emit)(UiPatch::Toast(format!(
+                            "Download aggiornamento fallito: {err}"
+                        )));
+                    }
+                }
+            }
         }
+    }
+
+    /// Zero-overhead local taste profiler (1:1 Android v0.1.8 parity):
+    /// Computes weighted Top Artists & Heavy Rotation synchronously from SQLite (<0.2ms, 0 network),
+    /// plus at most 1 cached radio RPC (30-min TTL) for "Scelti per te".
+    async fn rebuild_personalized_home(&mut self, force_refresh_for_you: bool) {
+        let recent = self.store.list_recent(25).await.unwrap_or_default();
+        let most_played = self.store.list_most_played(25).await.unwrap_or_default();
+        let liked = self.store.list_liked().await.unwrap_or_default();
+
+        // 1. Weighted Top Artists from local listening history (most_played: +3, recent: +2, liked: +2)
+        struct ArtistAcc {
+            name: String,
+            artist_id: Option<String>,
+            thumb: String,
+            seed_track: Option<Track>,
+            score: u32,
+        }
+        let mut by_key: std::collections::HashMap<String, ArtistAcc> =
+            std::collections::HashMap::new();
+        let mut ingest = |tracks: &[Track], weight: u32| {
+            for (rank, tr) in tracks.iter().enumerate() {
+                let rank_bonus = (12usize.saturating_sub(rank) as u32) / 3;
+                for art in &tr.artists {
+                    let clean = art.name.trim();
+                    if clean.is_empty() || is_placeholder_artist_name(clean) {
+                        continue;
+                    }
+                    let key = clean.to_lowercase();
+                    let entry = by_key.entry(key).or_insert_with(|| ArtistAcc {
+                        name: clean.to_owned(),
+                        artist_id: art.id.clone(),
+                        thumb: tr.thumb.clone(),
+                        seed_track: Some(tr.clone()),
+                        score: 0,
+                    });
+                    entry.score += weight + rank_bonus;
+                    if entry.artist_id.is_none() && art.id.is_some() {
+                        entry.artist_id = art.id.clone();
+                    }
+                    if entry.thumb.is_empty() && !tr.thumb.is_empty() {
+                        entry.thumb = tr.thumb.clone();
+                    }
+                }
+            }
+        };
+        ingest(&most_played, 3);
+        ingest(&recent, 2);
+        ingest(&liked, 2);
+
+        let mut ranked_artists: Vec<ArtistAcc> = by_key.into_values().collect();
+        ranked_artists.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.name.cmp(&b.name)));
+        let top_artists: Vec<HomeArtistPill> = ranked_artists
+            .into_iter()
+            .take(8)
+            .map(|a| HomeArtistPill {
+                name: a.name,
+                artist_id: a.artist_id,
+                thumb: a.thumb,
+                seed_track: a.seed_track,
+            })
+            .collect();
+
+        // 2. Heavy Rotation (up to 12 most played tracks)
+        let heavy_rotation: Vec<Track> = most_played.iter().take(12).cloned().collect();
+
+        // 3. Cached "Scelti per te" radio shelf (strictly capped at 1 RPC per 30 min)
+        let cached_valid = !force_refresh_for_you
+            && self
+                .last_for_you_fetch
+                .as_ref()
+                .is_some_and(|(ts, _, _)| ts.elapsed().as_secs() < FOR_YOU_CACHE_SECS);
+
+        let (for_you_seed, for_you_tracks) = if cached_valid {
+            if let Some((_, seed, tracks)) = &self.last_for_you_fetch {
+                (seed.clone(), tracks.clone())
+            } else {
+                (String::new(), Vec::new())
+            }
+        } else {
+            (
+                self.last_home_personal.for_you_seed.clone(),
+                self.last_home_personal.for_you_tracks.clone(),
+            )
+        };
+
+        self.last_home_personal = HomePersonalization {
+            top_artists,
+            heavy_rotation,
+            for_you_seed,
+            for_you_tracks,
+        };
+        (self.emit)(UiPatch::HomePersonalized(self.last_home_personal.clone()));
+
+        if !cached_valid {
+            let seed = most_played
+                .first()
+                .or_else(|| recent.first())
+                .or_else(|| liked.first())
+                .cloned();
+            if let Some(seed_track) = seed {
+                let seed_label = if !seed_track.artist_display().is_empty()
+                    && !is_placeholder_artist_name(&seed_track.artist_display())
+                {
+                    seed_track.artist_display()
+                } else {
+                    seed_track.title.clone()
+                };
+                let yt = self.yt.clone();
+                let tx = self.int_tx.clone();
+                let audio_only = self.settings.audio_only_radio;
+                let seed_id = seed_track.id.clone();
+                tokio::spawn(async move {
+                    if let Ok((tracks, _)) = yt.radio_tracks(&seed_id, audio_only).await {
+                        let mut seen = HashSet::new();
+                        seen.insert(seed_id.clone());
+                        let fresh: Vec<Track> = tracks
+                            .into_iter()
+                            .filter(|t| seen.insert(t.id.clone()))
+                            .take(14)
+                            .collect();
+                        if !fresh.is_empty() {
+                            let _ = tx.send(InternalMsg::HomeForYouLoaded {
+                                seed_label,
+                                tracks: fresh,
+                            });
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    fn spawn_update_check(&mut self, manual: bool) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        if manual {
+            (self.emit)(UiPatch::UpdateStatus {
+                checking: true,
+                downloading: false,
+                progress_pct: 0,
+                status_text: String::from("Controllo aggiornamenti su GitHub…"),
+            });
+        }
+        let http = self.yt.http_client().clone();
+        let tx = self.int_tx.clone();
+        let current = env!("CARGO_PKG_VERSION").to_owned();
+        tokio::spawn(async move {
+            let result = updater::check_latest_release(&http, &current).await;
+            let _ = tx.send(InternalMsg::UpdateCheckFinished { manual, result });
+        });
+    }
+
+    fn spawn_update_download(&mut self) {
+        if self.update_downloading {
+            return;
+        }
+        let Some(info) = self.pending_update.clone() else {
+            return;
+        };
+        let Some(download_url) = info.download_url else {
+            glassmusic_win::open_url_in_browser(&info.html_url);
+            return;
+        };
+        self.update_downloading = true;
+        (self.emit)(UiPatch::UpdateStatus {
+            checking: false,
+            downloading: true,
+            progress_pct: 2,
+            status_text: format!("Download di {} in corso…", info.asset_name),
+        });
+        let http = self.yt.http_client().clone();
+        let emit = Arc::clone(&self.emit);
+        let tx = self.int_tx.clone();
+        let current = env!("CARGO_PKG_VERSION").to_owned();
+        let asset_name = info.asset_name;
+        tokio::spawn(async move {
+            let res = updater::download_and_launch_windows_update(
+                &http,
+                &current,
+                &download_url,
+                |pct| {
+                    (emit)(UiPatch::UpdateStatus {
+                        checking: false,
+                        downloading: true,
+                        progress_pct: pct,
+                        status_text: format!("Download di {asset_name}… {pct}%"),
+                    });
+                },
+            )
+            .await;
+            let _ = tx.send(InternalMsg::UpdateDownloadFinished(res));
+        });
     }
 
     fn spawn_file_import(&self, path_override: String, into_favorites: bool) {

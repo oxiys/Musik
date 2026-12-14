@@ -431,4 +431,20 @@ export component AppleIcon inherits Rectangle {
         stroke: root.icon-color; stroke-width: 1.9px; stroke-line-cap: round; stroke-line-join: round;
         commands: "M 7.5 3.5 L 16.5 3.5 C 17.6 3.5 18.5 4.4 18.5 5.5 L 18.5 18.5 C 18.5 19.6 17.6 20.5 16.5 20.5 L 7.5 20.5 C 6.4 20.5 5.5 19.6 5.5 18.5 L 5.5 5.5 C 5.5 4.4 6.4 3.5 7.5 3.5 Z M 10.2 17.4 L 13.8 17.4";
     }
+
+    // Crisp checkmark (multi-select playlist picker)
+    if name == "check" : Path {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 2.5px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M 5 12.5 L 9.8 17.3 L 19.2 7.2";
+    }
+
+    // Add to playlist icon (lines + plus)
+    if name == "playlist-add" : Path {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M 4 7 L 16 7 M 4 12 L 13 12 M 4 17 L 11 17 M 17.5 13 L 17.5 20 M 14 16.5 L 21 16.5";
+    }
 }

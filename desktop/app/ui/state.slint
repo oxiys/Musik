@@ -1,4 +1,4 @@
-import { TrackRow, ShelfSection, CardItem, LyricRow, PlaylistSummary, SavedCollectionRow } from "models.slint";
+import { TrackRow, ShelfSection, CardItem, LyricRow, PlaylistSummary, SavedCollectionRow, HomeArtistChip } from "models.slint";
 
 // Granular playback state shared by AppWindow and MiniPlayerWindow
 export global NowPlaying {
@@ -98,11 +98,24 @@ export global SettingsState {
     in-out property <bool> mini-idle-transparency: true;
     in-out property <bool> animations: true;
     in-out property <bool> mini-pinned: true;
+    in-out property <bool> mini-visible: false;
     in-out property <int> mini-size: 1;           // 0=Pill, 1=Card, 2=Square
     in-out property <string> storage-img-text: "0 MB";
     in-out property <string> storage-db-text: "0 KB";
-    in-out property <string> app-version: "0.1.0";
+    in-out property <string> app-version: "0.1.11";
     in-out property <string> last-extract-source: "Nessuna riproduzione";
+
+    // Silent GitHub Releases updater (lazy 30-day cadence + manual check)
+    in-out property <bool> update-dialog-open: false;
+    in-out property <bool> update-available: false;
+    in-out property <bool> update-checking: false;
+    in-out property <bool> update-downloading: false;
+    in-out property <int> update-progress: 0;
+    in-out property <string> update-version: "";
+    in-out property <string> update-changelog: "";
+    in-out property <string> update-size-text: "";
+    in-out property <string> update-status-text: "";
+    in-out property <bool> update-has-zip: false;
 
     // Musik Connect (local LAN remote control for phone PWA / future Android app)
     in-out property <bool> remote-enabled: true;
@@ -145,6 +158,9 @@ export global SettingsState {
     callback import-url-submitted(string, bool);
     callback run-health-check();
     callback open-logs-folder();
+    callback check-for-updates();
+    callback download-and-install-update();
+    callback open-update-release-page();
 }
 
 export global AppUi {
@@ -182,6 +198,10 @@ export global AppUi {
     in-out property <string> home-error: "";
     in-out property <[ShelfSection]> home-shelves;
     in-out property <[CardItem]> home-quick-items;
+    in-out property <[HomeArtistChip]> home-top-artists;
+    in-out property <[CardItem]> home-heavy-rotation;
+    in-out property <string> home-for-you-seed: "";
+    in-out property <[CardItem]> home-for-you-items;
     in-out property <bool> explore-loading: false;
     in-out property <string> explore-error: "";
     in-out property <[ShelfSection]> explore-shelves;
@@ -247,9 +267,17 @@ export global AppUi {
     in-out property <string> ctx-track-title: "";
     in-out property <string> ctx-album-id: "";
     in-out property <string> ctx-artist-id: "";
+    in-out property <bool> ctx-track-liked: false;
 
     in-out property <bool> create-playlist-dialog-open: false;
     in-out property <bool> rename-playlist-dialog-open: false;
+    in-out property <bool> playlist-picker-open: false;
+    in-out property <string> picker-track-id: "";
+    in-out property <string> picker-track-title: "";
+    in-out property <string> picker-track-artist: "";
+    in-out property <image> picker-track-cover;
+    in-out property <bool> picker-track-has-cover: false;
+    in-out property <[PlaylistSummary]> picker-playlists;
 
     // Navigation & actions
     callback navigate(string);
@@ -291,7 +319,13 @@ export global AppUi {
     callback remove-queue-item(int);
     callback clear-queue();
 
-    // Context menu actions
+    // Context menu & playlist picker actions
+    callback open-home-artist(int);
+    callback open-playlist-picker(string);
+    callback picker-toggle-playlist(int);
+    callback picker-create-and-add(string);
+    callback ctx-toggle-like();
+    callback ctx-open-playlist-picker();
     callback ctx-play-next();
     callback ctx-add-queue();
     callback ctx-start-radio();

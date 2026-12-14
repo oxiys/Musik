@@ -2,6 +2,7 @@
 
 mod bridge;
 mod controller;
+mod updater;
 
 use anyhow::Result;
 use bridge::{AppWindow, MiniPlayerWindow, TrayMenuWindow, UiBridge};

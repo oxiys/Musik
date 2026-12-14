@@ -1044,6 +1044,86 @@ pub(super) fn wire_callbacks(
     }
     {
         let b = Rc::clone(&bridge);
+        ui.on_open_home_artist(move |idx| {
+            let br = b.borrow();
+            if let Some(art) = br.home_top_artists_cache.get(idx as usize) {
+                if let Some(ref aid) = art.artist_id
+                    && !aid.is_empty()
+                {
+                    let _ = br
+                        .cmd_tx
+                        .send(Command::Navigate(PageRef::Artist(aid.clone())));
+                } else {
+                    let _ = br.cmd_tx.send(Command::Search {
+                        query: art.name.clone(),
+                        filter: SearchFilter::Artists,
+                    });
+                }
+            }
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_open_playlist_picker(move |tid| {
+            let br = b.borrow();
+            if let Some(tr) = br.find_track_by_id(tid.as_str()) {
+                let _ = br.cmd_tx.send(Command::OpenPlaylistPicker(tr));
+            }
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_ctx_open_playlist_picker(move || {
+            let br = b.borrow();
+            if let Some(a) = br.app.upgrade() {
+                let id = a.global::<AppUi>().get_ctx_track_id();
+                if let Some(tr) = br.find_track_by_id(id.as_str()) {
+                    let _ = br.cmd_tx.send(Command::OpenPlaylistPicker(tr));
+                }
+            }
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_ctx_toggle_like(move || {
+            let br = b.borrow();
+            if let Some(a) = br.app.upgrade() {
+                let id = a.global::<AppUi>().get_ctx_track_id();
+                if let Some(tr) = br.find_track_by_id(id.as_str()) {
+                    let _ = br.cmd_tx.send(Command::ToggleLikeTrack(tr));
+                }
+            }
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_picker_toggle_playlist(move |pid| {
+            let br = b.borrow();
+            if let Some(tr) = br.picker_track.clone() {
+                let _ = br.cmd_tx.send(Command::ToggleTrackInPlaylist {
+                    playlist_id: i64::from(pid),
+                    track: tr,
+                });
+            }
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        ui.on_picker_create_and_add(move |name| {
+            let br = b.borrow();
+            let clean = name.trim().to_owned();
+            if !clean.is_empty()
+                && let Some(tr) = br.picker_track.clone()
+            {
+                let _ = br.cmd_tx.send(Command::CreatePlaylistAndAddTrack {
+                    name: clean,
+                    track: tr,
+                });
+            }
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
         ui.on_ctx_add_to_playlist(move |pid| {
             let br = b.borrow();
             if let Some(a) = br.app.upgrade() {
@@ -1331,6 +1411,33 @@ pub(super) fn wire_callbacks(
         let b = Rc::clone(&bridge);
         st.on_open_logs_folder(move || {
             let _ = b.borrow().cmd_tx.send(Command::OpenLogsFolder);
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        st.on_check_for_updates(move || {
+            let _ = b
+                .borrow()
+                .cmd_tx
+                .send(Command::CheckForUpdates { manual: true });
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        st.on_download_and_install_update(move || {
+            let _ = b.borrow().cmd_tx.send(Command::DownloadAndInstallUpdate);
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
+        st.on_open_update_release_page(move || {
+            let br = b.borrow();
+            let url = br
+                .pending_update
+                .as_ref()
+                .map(|u| u.html_url.as_str())
+                .unwrap_or("https://github.com/oxiys/Musik/releases/latest");
+            open_url_in_browser(url);
         });
     }
 

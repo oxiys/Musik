@@ -81,6 +81,7 @@ type FnGetProperty =
 type FnObserveProperty = unsafe extern "C" fn(*mut mpv_handle, u64, *const c_char, c_int) -> c_int;
 type FnCommand = unsafe extern "C" fn(*mut mpv_handle, *const *const c_char) -> c_int;
 type FnWaitEvent = unsafe extern "C" fn(*mut mpv_handle, c_double) -> *mut mpv_event;
+type FnWakeup = unsafe extern "C" fn(*mut mpv_handle);
 type FnRequestLogMessages = unsafe extern "C" fn(*mut mpv_handle, *const c_char) -> c_int;
 
 #[derive(Debug, Error)]
@@ -110,6 +111,7 @@ pub struct MpvLib {
     observe_property: FnObserveProperty,
     command: FnCommand,
     wait_event: FnWaitEvent,
+    wakeup: Option<FnWakeup>,
     request_log_messages: FnRequestLogMessages,
 }
 
@@ -171,6 +173,7 @@ impl MpvLib {
             let observe_property = *load_sym::<FnObserveProperty>(&lib, b"mpv_observe_property\0")?;
             let command = *load_sym::<FnCommand>(&lib, b"mpv_command\0")?;
             let wait_event = *load_sym::<FnWaitEvent>(&lib, b"mpv_wait_event\0")?;
+            let wakeup = load_sym::<FnWakeup>(&lib, b"mpv_wakeup\0").ok().map(|s| *s);
             let request_log_messages =
                 *load_sym::<FnRequestLogMessages>(&lib, b"mpv_request_log_messages\0")?;
 
@@ -187,6 +190,7 @@ impl MpvLib {
                 observe_property,
                 command,
                 wait_event,
+                wakeup,
                 request_log_messages,
             })
         }
@@ -316,6 +320,51 @@ impl MpvLib {
 
     pub fn wait_event(&self, h: *mut mpv_handle, timeout_secs: f64) -> *mut mpv_event {
         unsafe { (self.wait_event)(h, timeout_secs) }
+    }
+
+    pub fn wakeup_fn(&self) -> Option<FnWakeup> {
+        self.wakeup
+    }
+}
+
+/// Thread-safe handle to interrupt `mpv_wait_event` immediately when new commands arrive.
+/// Guarded by a mutex cleared before `mpv_terminate_destroy` so wakeup never touches a freed handle.
+pub struct MpvWaker {
+    inner: std::sync::Mutex<Option<(FnWakeup, usize)>>,
+}
+
+impl MpvWaker {
+    pub fn empty() -> Self {
+        Self {
+            inner: std::sync::Mutex::new(None),
+        }
+    }
+
+    pub fn arm(&self, f: Option<FnWakeup>, h: *mut mpv_handle) {
+        if let Some(wf) = f
+            && let Ok(mut guard) = self.inner.lock()
+        {
+            *guard = Some((wf, h as usize));
+        }
+    }
+
+    pub fn disarm(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            *guard = None;
+        }
+    }
+
+    pub fn is_armed(&self) -> bool {
+        self.inner.lock().map(|g| g.is_some()).unwrap_or(false)
+    }
+
+    pub fn wake(&self) {
+        if let Ok(guard) = self.inner.lock()
+            && let Some((wf, addr)) = *guard
+            && addr != 0
+        {
+            unsafe { wf(addr as *mut mpv_handle) };
+        }
     }
 }
 

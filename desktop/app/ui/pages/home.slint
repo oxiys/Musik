@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CardItem, ShelfSection } from "../models.slint";
+import { CardItem, HomeArtistChip, ShelfSection } from "../models.slint";
 import { AppUi } from "../state.slint";
 import { IconButton, PillButton, PrimaryButton } from "../components/glass-panel.slint";
 import { AppleIcon } from "../components/icons.slint";
@@ -322,6 +322,108 @@ export component ShelfFeedPage inherits Rectangle {
             }
 
             // Smooth horizontal shelves (first shelf skips the currently spotlighted hero item to avoid duplication)
+            // Zero-overhead local taste profile sections on Home (computed from local SQLite history)
+            if heading == "Home" && AppUi.home-top-artists.length > 0 : VerticalLayout {
+                spacing: Theme.sp-3;
+
+                Text {
+                    text: "I tuoi artisti preferiti";
+                    font-family: Theme.font-sans;
+                    font-size: Theme.subtitle;
+                    font-weight: 800;
+                    letter-spacing: -0.3px;
+                    color: Theme.text-1;
+                }
+
+                Flickable {
+                    height: 52px;
+                    content-width: max(self.width, artist-pill-row.preferred-width);
+
+                    artist-pill-row := HorizontalLayout {
+                        spacing: Theme.sp-2;
+                        alignment: start;
+
+                        for art[a-idx] in AppUi.home-top-artists : Rectangle {
+                            height: 46px;
+                            width: art-inner.preferred-width;
+                            border-radius: 23px;
+                            background: art-ta.pressed ? Theme.surface-3
+                                      : art-ta.has-hover ? Theme.surface-2
+                                      : Theme.surface-1;
+                            border-width: 1px;
+                            border-color: art-ta.has-hover ? Theme.accent.transparentize(0.45) : Theme.stroke;
+                            animate background { duration: Theme.fast; }
+                            animate border-color { duration: Theme.fast; }
+
+                            art-ta := TouchArea {
+                                x: 0px; y: 0px; width: 100%; height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { AppUi.open-home-artist(a-idx); }
+                            }
+
+                            art-inner := HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 16px;
+                                spacing: 10px;
+                                alignment: start;
+
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    y: (parent.height - 34px) / 2;
+                                    border-radius: 17px;
+                                    background: Theme.accent.transparentize(0.76);
+                                    clip: true;
+
+                                    if art.has-cover : Image {
+                                        width: 100%;
+                                        height: 100%;
+                                        source: art.cover;
+                                        image-fit: cover;
+                                    }
+                                    if !art.has-cover : Text {
+                                        width: 100%;
+                                        height: 100%;
+                                        text: art.initial;
+                                        font-family: Theme.font-sans;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: Theme.accent;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    text: art.name;
+                                    font-family: Theme.font-sans;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-1;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if heading == "Home" && AppUi.home-heavy-rotation.length > 0 : MediaShelf {
+                title: "Più ascoltati";
+                items: AppUi.home-heavy-rotation;
+                skip-index: -1;
+                card-clicked(kind, id) => { AppUi.open-card(kind, id); }
+            }
+
+            if heading == "Home" && AppUi.home-for-you-items.length > 0 : MediaShelf {
+                title: AppUi.home-for-you-seed != ""
+                    ? "Scelti per te · In base a \{AppUi.home-for-you-seed}"
+                    : "Scelti per te";
+                items: AppUi.home-for-you-items;
+                skip-index: -1;
+                card-clicked(kind, id) => { AppUi.open-card(kind, id); }
+            }
+
             for shelf[s-idx] in shelves : MediaShelf {
                 title: shelf.title;
                 items: shelf.items;

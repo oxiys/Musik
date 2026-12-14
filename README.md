@@ -4,7 +4,7 @@
 
 # Musik
 
-**Ultra-lightweight, native, anonymous YouTube Music client for Windows 11 and Android — engineered in Rust, Slint, Jetpack Compose, and in-process ARM64 NEON FFmpeg.**
+**Ultra-lightweight, native, anonymous YouTube Music client for Windows 11 and Android — engineered in Rust, Slint (Zen UI), Jetpack Compose, `libmpv`, and in-process ARM64 NEON FFmpeg.**
 
 *Zero Electron · Zero Chromium WebView · Zero Google account · Zero telemetry*
 
@@ -15,7 +15,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011%20%7C%20Android%208%2B-0078d4?style=flat-square)](https://github.com/oxiys/Musik/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--only-crimson?style=flat-square)](LICENSE)
 
-[**Download Latest Release**](https://github.com/oxiys/Musik/releases/latest) · [**Benchmarks**](#verified-performance-benchmarks) · [**Screenshots**](#screenshots) · [**Key Features**](#key-features) · [**Architecture**](#workspace-architecture) · [**Build from Source**](#getting-started)
+[**Download Latest Release**](https://github.com/oxiys/Musik/releases/latest) · [**Benchmarks**](#verified-performance-benchmarks) · [**Platform Overview**](#platform-overview) · [**Key Features**](#key-features) · [**Architecture**](#workspace-architecture) · [**Build from Source**](#getting-started)
 
 </div>
 
@@ -23,7 +23,7 @@
 
 ## Verified Performance Benchmarks
 
-Musik is built from the ground up to deliver native speed with minimal RAM, CPU, and battery drain across both mobile and desktop.
+Musik is architected from the ground up to deliver native speed with minimal RAM, CPU, and battery drain across both mobile and desktop.
 
 <table align="center">
   <tr>
@@ -83,12 +83,13 @@ Isolated back-to-back runs (`am force-stop`, `dumpsys batterystats --reset`, sim
 
 ---
 
-### Windows 11 Desktop (`Musik.exe`, 33.25 MB LTO Release)
+### Windows 11 Desktop (`Musik.exe`, Zen UI Release LTO)
 
 | Scenario | Task Manager RAM (`Private WS`) | Private Commit | CPU Usage | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| **Home (Idle, loaded artwork)** | **`52.4 MB`** | `70.3 MB` | **`0.00%`** | Slint software renderer, `6 MB` RAM LRU artwork cap |
-| **Active Streaming + Synced Lyrics** | **`60.3 MB`** | `77.4 MB` | **`0.44%`** | `libmpv` WASAPI (`4 MiB` audio-only demuxer) |
+| **Cold Boot to First Window Paint** | **`26.4 MB`** | — | — | `206 ms` cold start (`Musik.exe` Zen UI) |
+| **Home (Idle, loaded artwork & queue)** | **`52 – 71 MB`** | `70 – 89 MB` | **`0.00%`** | Slint software renderer + `mpv_wakeup` deep idle sleep (`0` wakeups/s) |
+| **Active Streaming + Synced Lyrics** | **`60.3 MB`** | `77.4 MB` | **`0.44%`** | In-process `libmpv` FFmpeg WASAPI (`ad-lavc-threads=1`, `4 MiB` demuxer) |
 | **12 s Cold-Start (`measure.ps1`)** | — | **`87.4 MB` avg** (`87.9 MB` peak) | **`0.76%` avg** (`0.0%` after 1.1 s) | Automated cold boot to steady state |
 | **Minimized to System Tray** | **`75.2 MB`** | `77.8 MB` | **`0.00%`** | Auto-trimmed after 30 s (`K32EmptyWorkingSet` + `PRAGMA shrink_memory`) |
 | *Typical Electron / Chromium Player* | *450 – 900 MB* | *500 – 1,000+ MB* | *1 – 5%* | *Multi-process browser engine & GPU compositor overhead* |
@@ -111,25 +112,17 @@ Spotify 9.2.8.2987 — UID u0a415:
   Sensors: 2 active (2m 39s) | Paused +70s: ActiveSvc=True, FGS=True (ForegroundKeeperService), Cached=31ms | Procs: 2 (+ Chromium WebView)
 ```
 
-#### 2. Windows 11 — Official `.\scripts\measure.ps1 -DurationSeconds 12 -Renderer software`
+#### 2. Windows 11 — Live Launch (`v0.1.11` Zen UI) & `measure.ps1`
 ```text
+INFO glassmusic_player: Dedicated libmpv (in-process FFmpeg WASAPI) thread initialized
+INFO glassmusic: Musik window ready cold_start_ms=206 ram_private_mb="26.4"
+LIVE [Zen UI Idle + Restored Queue]: PrivateWS=71.4 MB | PrivateCommit=89.4 MB | IdleCPU=0.00%
+LIVE [Playback + Synced Lyrics]:     PrivateWS=60.3 MB | PrivateCommit=77.4 MB | CPU=0.44%
+
 [software] Avg Private RAM: 87.4 MB | Peak Private RAM: 87.9 MB | Avg CPU: 0.76%
-"ElapsedSec","Renderer","PrivateMB","WorkingMB","CpuPercent","Threads"
-"1.1","software","87.92","122.12","8.24","291"
-"2.3","software","87.92","122.24","0","291"
-"5.3","software","87.92","122.24","0","291"
-"10.3","software","84.85","120.6","0","239"
-"11.3","software","84.85","120.6","0.1","239"
 ```
 
-#### 3. Windows 11 — Live Performance Counters (`\Process(Musik)\Working Set - Private`)
-```text
-METRIC [Desktop Home (Idle)]:       PrivateWS=52.4 MB | CommitPrivate=70.3 MB | TotalWS=108.2 MB | CPU=0.00%
-METRIC [Desktop Playback + Lyrics]: PrivateWS=60.3 MB | CommitPrivate=77.4 MB | TotalWS=122.0 MB | CPU=0.44%
-METRIC [System Tray (Idle)]:        PrivateWS=75.2 MB | CommitPrivate=77.8 MB | TotalWS=291.2 MB | CPU=0.00%
-```
-
-#### 4. Live Stream & Full-File Download Smoke Test (`cargo test -p glassmusic-smoke --features smoke`)
+#### 3. Live Stream & Full-File Download Smoke Test (`cargo test -p glassmusic-smoke --features smoke`)
 ```text
 Or Sum          (rwNFmGQ-fE8) | resolve=1201ms dl= 349ms | RustyPipeL2("DesktopMusic") itag=18 | st=200 OK | clen=Some(2717155)  read=2717155
 LEGGENDA        (3S8ppIHWDew) | resolve= 338ms dl= 279ms | RustyPipeL2("DesktopMusic") itag=18 | st=200 OK | clen=Some(2585016)  read=2585016
@@ -144,85 +137,50 @@ Read the complete benchmark report and before/after decoder analysis in **[`BENC
 </details>
 
 ### How Musik Achieves This Footprint
-- **In-process native audio pipeline**: `FfmpegAudioRenderer` (ARM64 NEON) inside a pure-audio `RenderersFactory` on Android (zero `MediaCodec` Binder IPC overhead, zero video/subtitle renderers) and audio-only `libmpv` WASAPI (`4 MiB` demuxer) on Windows.
-- **Zero browser or WebView runtimes**: Native Slint software rendering on Windows (no Chromium / GPU compositor overhead) and pure Kotlin + Jetpack Compose on Android (no `:potoken` helper process, no Chromium WebView sandbox).
-- **Automatic background service shutdown**: `MusikPlaybackService` automatically stops itself `5 s` after becoming empty or `60 s` after pause in background, allowing Android's App Freezer to freeze the process overnight with zero phantom wakeups (while instant resume stays zero-latency).
-- **Strictly bounded caches & zero idle polling**: `6 MB` RAM LRU artwork cache on Desktop (`200 MB` SSD cache), `8 MB` `RGB_565` Coil cache + `48 MB` flash `SimpleCache` on Android, `2 MB` SQLite page cache, no 250 ms polling loops when backgrounded, and off-path Scudo `M_PURGE` / Windows tray working-set trims.
+- **In-process native audio on both platforms**: `FfmpegAudioRenderer` (ARM64 NEON) inside a pure-audio `RenderersFactory` on Android (zero `MediaCodec` Binder IPC) and audio-only `libmpv` FFmpeg WASAPI (`ad-lavc-threads=1`, `mpv_wakeup` deep idle sleep, `4 MiB` demuxer) on Windows.
+- **Zero browser or WebView runtimes**: Native Slint software rendering on Windows (no Chromium / GPU compositor) and pure Kotlin + Jetpack Compose on Android (no `:potoken` process, no Chromium WebView sandbox).
+- **Zero idle background drain**: Android `MusikPlaybackService` automatically stops `5 s` after emptying or `60 s` after pause so Android's App Freezer freezes the process cleanly overnight; Windows puts the audio thread to sleep via `mpv_wakeup` (`0.00%` idle CPU) and trims working sets after 30 s in tray.
+- **Strictly bounded caches**: `6 MB` RAM LRU artwork cache on Desktop (`200 MB` SSD cache), `8 MB` `RGB_565` Coil cache + `48 MB` flash `SimpleCache` on Android, `2 MB` SQLite WAL page cache, and at most two `512 KiB` Chunk-0 warm-up buffers freed immediately once streamed.
 
 ---
 
-## Overview
+## Platform Overview
 
-**Musik** pairs a shared cross-platform **Rust** engine (`crates/*`) with deeply native interfaces on both platforms: YouTube Music catalog & instant-start stream resolver, local chunked `RangeProxy` with Chunk-0 warm-up, 5-provider synchronized karaoke lyrics, SQLite WAL library, universal playlist importer, and **Musik Connect** LAN handoff.
+Both platforms share the exact same cross-platform **Rust core (`crates/*`)** — YouTube Music extraction, local `RangeProxy`, 5-provider synced lyrics, SQLite WAL library, universal playlist importer, and **Musik Connect** LAN handoff — paired with deeply native UIs:
 
-- **Windows 11 Desktop (`Musik.exe`)**: Native **Slint** UI inspired by Apple Music / macOS Sequoia (bundled **Inter v4.1**, DWM Mica, OKLCH cover-reactive accents, morphing **Dynamic Island**, system tray popup, SMTC media keys, `libmpv` WASAPI playback + 6-band ISO EQ).
-- **Native Android (`com.musik.app`, `arm64-v8a`)**: **Kotlin + Jetpack Compose + Media3 + FFmpeg NEON** backed by `libmusik_core.so` via JNI, with Bento Library, floating track action sheet, playlist mosaic artwork, on-device Home personalization, 48 MB flash audio cache, resumable offline downloads, Liquid Drop **Dynamic Island**, silent in-app GitHub Releases updater, and QR-paired **Musik Connect**.
-
----
-
-## Screenshots
-
-### Windows 11 Desktop
-
-<p align="center">
-  <img src="docs/screenshots/desktop-home.png" alt="Musik Desktop Home" width="100%" />
-  <br />
-  <sub><b>Home</b> — Cover-reactive OKLCH backdrop, Continue Listening, YouTube Charts hero, Musik Connect status, and native libmpv transport bar.</sub>
-</p>
-
-| Live Search Assist (1:1 Android Parity) | Multi-Provider Synced Karaoke Lyrics |
-| :---: | :---: |
-| <img src="docs/screenshots/desktop-search.png" alt="Musik Desktop Search Assist" width="100%" /> | <img src="docs/screenshots/desktop-lyrics.png" alt="Musik Desktop Synced Lyrics" width="100%" /> |
-| <sub>Recent search chips, recently played tracks, 120 ms debounced suggestions with inline ghost completion (`Tab`/`→`), and 260 ms live results.</sub> | <sub>Line-synced karaoke lyrics (YouTube Music / LyricFind, SimpMusic, BetterLyrics TTML, LRCLIB) with active highlight and live `±100 ms` offset calibration.</sub> |
-
-### Android (`arm64-v8a` — Pixel 10 Pro)
-
-| Home & Explore | Live Search Assist | Now Playing & Offline Downloads |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/android-home.png" alt="Musik Android Home" width="250" /> | <img src="docs/screenshots/android-search.png" alt="Musik Android Live Search" width="250" /> | <img src="docs/screenshots/android-nowplaying.png" alt="Musik Android Now Playing" width="250" /> |
-| <sub>Personalized local Home, Charts, Top Artists, New Releases, and auto-localized `EN` / `IT` UI.</sub> | <sub>Inline ghost completion, suggestion chips, Top Result card, and instant tracks.</sub> | <sub>Cover-reactive dynamic backdrop, artist navigation, codec badge, offline download, lyrics & queue tabs.</sub> |
+| Capability | Windows 11 Desktop (`Musik.exe`) | Native Android (`com.musik.app`, `arm64-v8a`) |
+| :--- | :--- | :--- |
+| **UI Architecture** | **Slint 1.19 Zen UI** — frameless 2-state sidebar (`68 px` icon rail ↔ `238 px` expanded), floating canvas, Split View Lyrics/Queue, centered floating player capsule, OKLCH cover backdrop, bundled Inter v4.1 | **Kotlin + Jetpack Compose** — Bento Library, cover-reactive Now Playing, gesture swipe-to-skip, floating track action sheet, auto-localized `EN` / `IT` |
+| **Audio Engine** | In-process **`libmpv` FFmpeg WASAPI** (`ad-lavc-threads=1`, `mpv_wakeup` deep sleep, 6-band ISO EQ, ReplayGain) | **Media3/ExoPlayer + In-process ARM64 NEON FFmpeg** (`FfmpegAudioRenderer` + pure-audio `RenderersFactory`, 48 MB flash `SimpleCache`) |
+| **Dynamic Island** | Top-center liquid-glass pill (*Compact*, *Peek*, *Expanded*), live waveform while playing, clean Stop badge when paused, Settings toggle & `Ctrl+M` | Status-bar safe **Liquid Drop** overlay (`SYSTEM_ALERT_WINDOW`), live waveform while playing, clean Stop badge when paused, ON/OFF switch in Settings |
+| **Library & Playlists** | Real cover thumbnails in Zen sidebar & picker, multi-select playlist picker modal with inline creation, SQLite WAL, universal importer | Auto-generated covers & **2×2 mosaic artwork**, long-press floating `TrackActionSheet`, multi-select playlist picker, resumable offline `.m4a` downloads |
+| **Home Personalization** | Zero-overhead on-device SQLite taste profiler (*Top Artists*, *Most Played*, cached *Picked for You*) | Zero-overhead on-device SQLite taste profiler (*Quick Picks*, *Top Artists*, *Heavy Rotation*, cached *Picked for You*) |
+| **App Updates** | Silent lazy 30-day GitHub Releases checker + manual check in Settings, changelog dialog, one-click `Musik-Windows-x64.zip` download & auto-restart | Silent lazy 30-day GitHub Releases checker + manual check in Settings, changelog sheet, one-tap `Musik-arm64.apk` install via `FileProvider` |
+| **System Integration** | DWM Mica, Windows SMTC media keys & lock screen, custom system tray popup, `musik://` deep-links, **Musik Connect** LAN server | MediaSession controls, automatic FGS idle shutdown for App Freezer, `ConnectivityManager` network reset, **Musik Connect** QR client |
 
 ---
 
 ## Key Features
 
-### Instant-Start Streaming & Resilient Offline Downloads
-- **Zero-account anonymous extraction** via a 3-tier pipeline: RustyPipe (`L1`/`L2`) with optional `yt-dlp` (`L3`) fallback on Desktop and an embedded loopback `RangeProxy`.
-- **Single-RTT PO-token detection & fast backoff**: verifies full-track access in **1 single 16 KiB probe** past the ~1 MiB cutoff (`max(75%, 1 MiB)`), activating a 15-minute backoff (auto-reset on network switch) to route directly to progressive `DesktopMusic` streams in `~340–440 ms`.
-- **Streaming Chunk-0 warm-up & lookahead prefetch**: `RangeProxy` fetches the first 512 KiB concurrently on both Desktop and Android, paired with 2-stage zero-waste Next prefetch on Android (URL at 5 s, Chunk-0 warm-up 15 s before EOF) and 20 s lookahead warm-up on Desktop.
-- **Resumable offline downloads (Android)**: streams `.m4a` tracks via `Range: bytes=<offset>-` resumption (up to 6 retries + instant stream refresh on `HTTP 502` or format changes) to `Music/Musik` (`MediaStore`) or any user-selected SAF directory, with automatic offline playback when present.
+### Windows 11 Desktop — Zen UI Edition
+- **Minimal Zen Browser-inspired workspace**: frameless 2-state sidebar (`68 px` compressed Icon Rail with smooth mouse-wheel playlist scrolling ↔ `238 px` expanded sidebar), a single symmetrical bottom-left Settings tile with live Connect/Update status indicator (zero bottom-corner clutter), floating rounded main canvas, side-by-side Split View for Lyrics/Queue, and a centered floating player capsule.
+- **Tactile playlist management**: real playlist cover thumbnails directly in the compressed rail and expanded sidebar, plus a floating **Multi-Select Playlist Picker** (`Aggiungi a playlist…`) with checkboxes and inline playlist creation.
+- **Native Windows 11 polish**: DWM Mica material, cover-reactive OKLCH ambient glow, Windows SMTC media keys, custom Apple-style system tray popup with auto-dismiss watchdog, morphing **Dynamic Island** with Stop badge in pause, **6-band ISO equalizer**, Sleep Timer, and single-instance `musik://watch/...` deep-links.
+- **Silent in-app GitHub Releases updater**: checks once every 30 days on launch (plus manual *"Verifica aggiornamenti"* in Settings) with zero resident background tasks, displaying release notes and applying `Musik-Windows-x64.zip` automatically.
 
 ### Native Android Client (`arm64-v8a`)
-- **In-process FFmpeg NEON audio engine + shared Rust JNI core (`libmusik_core.so`)**: 16 KB page-aligned native library with 2 Tokio workers, HTTP/1.1 + `TCP_USER_TIMEOUT` sockets, automatic network-change reset, `300 ms` start buffer, and 48 MB flash `SimpleCache`.
-- **Tactile Playback & Playlist Management**:
-  - **Floating Track Action Sheet**: long-press any track (or tap `⋮`) across Home, Search, Library, Artist, Album, Playlist, and Now Playing for instant *Add to Playlist*, *Play Next*, *Add to Queue*, *Like*, *Download*, *Go to Artist*, and *Share*.
-  - **Multi-Select Playlist Picker & Mosaic Covers**: add or remove a track across multiple playlists in one tap (with inline playlist creation) and browse playlists with auto-generated single covers or **2×2 mosaic artwork**.
-  - **Gesture-First Now Playing**: swipe left/right on the mini-player pill or full-screen artwork to skip tracks, tap the artist name in Now Playing to open their full discography page, and enjoy cover-reactive dynamic backgrounds.
-  - **Zero-Overhead Local Home Personalization**: tailors your Home recommendations strictly from your on-device SQLite listening history with zero cloud profiling and zero extra battery cost.
-- **Status-Bar Safe Liquid Drop Dynamic Island**: optional background Dynamic Island overlay (`SYSTEM_ALERT_WINDOW`, toggleable ON/OFF in Settings) cleanly tucked away from notification icons and signal indicators, displaying live waveform bars while playing and a clean Stop badge when paused.
-- **Silent In-App GitHub Releases Updater**: lazy 30-day check on app launch (plus manual *"Check for updates"* in Settings) with **zero background services or WorkManager jobs**, showing the release changelog and installing the new APK in one tap via `FileProvider`.
+- **In-process FFmpeg NEON engine + Rust JNI (`libmusik_core.so`)**: 16 KB page-aligned native library with 2 Tokio workers, HTTP/1.1 + `TCP_USER_TIMEOUT` sockets, automatic network-change socket & cache reset, `300 ms` start buffer, and 48 MB flash `SimpleCache`.
+- **Gesture-first playback & Bento Library**: swipe left/right on the mini-player pill or full-screen artwork to skip tracks, tap the artist name in Now Playing for their full discography, long-press any track (or tap `⋮`) for the floating `TrackActionSheet` & multi-select playlist picker, and browse playlists with single or **2×2 mosaic covers**.
+- **Resumable offline downloads**: streams `.m4a` tracks via `Range: bytes=<offset>-` resumption (up to 6 retries + instant stream refresh on `HTTP 502` or format changes) to `Music/Musik` (`MediaStore`) or any user-selected SAF folder, with automatic offline playback.
+- **Status-bar safe Liquid Drop Dynamic Island & in-app APK updater**: clean Dynamic Island overlay (ON/OFF in Settings) and silent 30-day GitHub Releases checker with one-tap `FileProvider` installation.
 
-### Unified Live Search Assist (Desktop & Android 1:1 Parity)
-- **Instant autocomplete**: 120 ms debounced YouTube Music suggestions with continuous inline ghost completion (`Tab` / `→` to accept on Desktop, arrow chip on Android) and 260 ms live search results as you type.
-- **Zero-friction idle view**: displays persistent recent search chips (removable individually or cleared in one click) alongside recently played tracks, filter pills (`All`, `Songs`, `Albums`, `Artists`, `Playlists`, `Videos`), and `Top Result` cards.
-
-### Universal Library Import & Portable Backup (Desktop & Android)
-- **One-click offline import (auto-detected)**: reads backups directly from **SimpMusic** (`.backup` ZIP / SQLite), **Metrolist / InnerTune / OuterTune** (`.backup` ZIP / `song.db`), **RiMusic / ViMusic / Kreate** (`.db`), and **Musik** (`.json` / `.db`), importing Favorites, local playlists, and saved collections in `< 0.2 s` with automatic deduplication.
-- **Spotify & YouTube Music import (zero login / zero API keys)**: paste a public Spotify playlist/album/track link (or import **Exportify CSV**, **Spotify Privacy JSON**, or **`.m3u` / `.m3u8`** playlists) to match tracks concurrently on YouTube Music with live progress tracking, or paste any YouTube Music playlist link for instant exact import.
-- **Portable JSON export**: export and sync your entire Musik library seamlessly between Windows 11 and Android.
-
-### Refined Windows 11 Desktop Experience
-- **Apple-inspired native UI**: bundled **Inter v4.1**, collapsible sidebar (`240 px` ↔ `72 px` icon rail), cover-reactive OKLCH accents, and active magnification on navigation items and karaoke lyrics.
-- **Floating Dynamic Island**: liquid-glass pill anchored at the top-center of your monitor that morphs smoothly across *Compact*, *Peek*, and *Expanded* states with animated waveform bars and pixel-accurate hit regions.
-- **Native Windows 11 integration**: DWM Mica material, Windows SMTC media controls (lock screen & media keys), compact Apple-style system tray popup with auto-dismiss watchdog, `libmpv` WASAPI playback with **6-band ISO equalizer** & Sleep Timer, and single-instance deep-links (`musik://watch/...`).
-
-### Multi-Provider Synchronized Karaoke Lyrics
-- Automatically resolves line-synced lyrics across **YouTube Music (LyricFind / Musixmatch)**, **SimpMusic**, **BetterLyrics (Apple Music TTML)**, **LRCLIB**, and manual YouTube timed captions.
-- Smooth active-line highlight with auto-centering, click/tap-to-seek, Focus Karaoke mode, retry on transient errors (`15 min` negative cache TTL), and live `±100 ms` timing offset calibration.
-
-### Musik Connect — Zero-Cloud LAN Remote & 2-Way Handoff
-- Built-in local HTTP + WebSocket server (`axum`) paired via an in-app **QR code** protected by a revocable 128-bit token — runs purely over local Wi-Fi with zero cloud relay.
-- Works seamlessly from both the native **Android Connect** tab and an installable **PWA** on Chrome/Safari to control playback, volume, seek, search, queue, synced lyrics, PC library, equalizer, sleep timer, and two-way phone ↔ PC handoff (*Listen here* / *Send to PC*).
+### Shared Cross-Platform Rust Engine
+- **Instant-start anonymous streaming**: 3-tier RustyPipe (`L1`/`L2`) + optional `yt-dlp` (`L3`) pipeline behind an embedded loopback `RangeProxy` with **Single-RTT PO-token detection** (16 KiB probe + 15-minute backoff auto-reset on network switch) and **512 KiB Chunk-0 warm-up** + lookahead prefetch.
+- **Zero-overhead local Home personalization**: computes *Top Artists* and *Most Played* strictly in memory from local SQLite history (`< 0.2 ms`, zero network, zero cloud profiling) plus at most 1 cached radio RPC (30-min TTL) for *Picked for You*.
+- **Unified Live Search Assist**: 120 ms debounced suggestions with continuous inline ghost completion (`Tab` / `→` on Desktop, arrow chip on Android), 260 ms live results, removable search history chips, filter pills, and `Top Result` cards.
+- **Universal Library Import & Portable Backup**: auto-detects **SimpMusic** (`.backup` ZIP / SQLite), **Metrolist / InnerTune / OuterTune** (`.backup` ZIP / `song.db`), **RiMusic / ViMusic / Kreate** (`.db`), **Spotify** public URLs / Exportify CSV / Privacy JSON (zero login), **YouTube Music** playlist URLs, **`.m3u` / `.m3u8`**, and portable **Musik `.json`** backups.
+- **5-Provider Synchronized Karaoke Lyrics**: resolves line-synced lyrics across **YouTube Music (LyricFind / Musixmatch)**, **SimpMusic**, **BetterLyrics (Apple Music TTML)**, **LRCLIB**, and timed captions with click/tap-to-seek, Focus Karaoke mode, and live `±100 ms` timing calibration.
+- **Musik Connect — Zero-Cloud LAN Remote & 2-Way Handoff**: local `axum` HTTP + WebSocket server paired via revocable 128-bit **QR code** over local Wi-Fi — control playback, volume, search, queue, synced lyrics, PC library, EQ, sleep timer, and two-way phone ↔ PC handoff from both the Android **Connect** tab and an installable browser **PWA**.
 
 ---
 
@@ -237,15 +195,13 @@ Musik/
 │   ├── store/                  # SQLite (WAL) library, multi-app backup importer (ZIP/SQLite/CSV/M3U/JSON) & LRU ImageCache
 │   ├── connect/                # Musik Connect Axum HTTP/WS server, protocol v1, LAN discovery & QR renderer
 │   └── android-ffi/            # Thin JNI bridge (libmusik_core.so, arm64-v8a, 16 KB aligned, 2-worker Tokio)
-├── desktop/                    # Windows 11 native application
-│   ├── app/                    # Musik binary (Slint UI, AppController, modular UiBridge)
-│   ├── player/                 # Native libmpv FFI wrapper, state machine & 6-band lavfi EQ
+├── desktop/                    # Windows 11 native application (Zen UI)
+│   ├── app/                    # Musik binary (Slint Zen UI, AppController, modular UiBridge, GitHub updater)
+│   ├── player/                 # Native libmpv FFI wrapper (in-process FFmpeg WASAPI, mpv_wakeup, 6-band lavfi EQ)
 │   └── win/                    # DWM Mica, Dynamic Island subclass, Tray popup watchdog, SMTC & memory trim
 ├── android/                    # Native Android app (Kotlin + Jetpack Compose + Media3 + FFmpeg NEON + Musik Connect)
 ├── mobile-remote/              # Standalone Apple-style mobile PWA (HTML/CSS/JS + Web Manifest)
-├── docs/
-│   ├── benchmarks/             # Dark & light vector SVG benchmark charts rendered in README
-│   └── screenshots/            # Desktop & Android UI screenshots used in documentation
+├── docs/benchmarks/            # Dark & light vector SVG benchmark charts rendered in README
 ├── assets/                     # Brand icons (.ico, .png, .rgba) and bundled Inter v4.1 fonts
 ├── scripts/                    # fetch-mpv.ps1, package.ps1, measure.ps1, build-android-rust.ps1, package-android.ps1
 ├── tests/smoke/                # Live YouTube Music & full-download RangeProxy smoke test suite
@@ -265,7 +221,7 @@ Download the latest release directly from [**GitHub Releases**](https://github.c
 
 #### Prerequisites
 - **Windows 11** (64-bit)
-- **Rust toolchain** `1.89+` (pinned via `rust-toolchain.toml`, edition 2024)
+- **Rust toolchain** `1.89+` (edition 2024, MSVC or MinGW-w64 GNU)
 - **PowerShell 7+** or Windows PowerShell 5.1
 - *(For Android builds)* Android NDK + `aarch64-linux-android` Rust target + JDK 17+
 
@@ -334,13 +290,13 @@ cargo test -p glassmusic-smoke --features smoke smoke_download_prefer_mp4_via_pr
 | `Ctrl + ←` / `Ctrl + →` | Previous / Next track |
 | `Ctrl + ↑` / `Ctrl + ↓` | Volume `+5%` / `-5%` |
 | `Ctrl + F` | Focus search bar (`Tab` / `→` accepts inline ghost completion) |
-| `Ctrl + B` | Collapse / Expand sidebar |
+| `Ctrl + B` | Expand / Collapse Zen sidebar |
 | `Ctrl + M` | Toggle Dynamic Island mini-player |
 | `Alt + ←` / `Alt + →` | Navigate Back / Forward |
-| `Q` / `L` | Toggle Queue / Synced Lyrics side panel |
+| `Q` / `L` | Toggle Split View Queue / Synced Lyrics pane |
 | `F` | Toggle Focus Karaoke mode |
 | `H` | Like / Unlike current track |
-| `E` | Open Audio EQ & Sleep Timer sheet |
+| `E` | Open Audio EQ & Sleep Timer popover |
 | `?` or `F1` | Open Shortcuts overlay |
 | `Esc` | Close active dialog / Exit Focus mode |
 

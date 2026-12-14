@@ -139,9 +139,14 @@ component QueueRow inherits Rectangle {
     }
 }
 
-// Collapsible right glass panel (320px) with tabs: Coda (reorderable + radio marker) & Testi
+// Collapsible right Zen Split-View glass pane (324px) with tabs: Coda & Testi
 export component QueueLyricsPanel inherits GlassPanel {
-    width: 320px;
+    width: 324px;
+    border-radius: Theme.radius-l;
+    background: Theme.zen-canvas;
+    border-width: 1px;
+    border-color: Theme.zen-rim;
+    clip: true;
 
     VerticalLayout {
         padding: Theme.sp-3;

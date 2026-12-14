@@ -37,7 +37,22 @@ export struct LyricRow {
 export struct PlaylistSummary {
     id: int,
     name: string,
+    initial: string,
     count-text: string,
+    thumb-url: string,
+    cover: image,
+    has-cover: bool,
+    selected: bool,
+}
+
+export struct HomeArtistChip {
+    name: string,
+    artist-id: string,
+    initial: string,
+    thumb-url: string,
+    cover: image,
+    has-cover: bool,
+    seed-track-id: string,
 }
 
 export struct SavedCollectionRow {

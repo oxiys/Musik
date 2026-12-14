@@ -2002,10 +2002,11 @@ dependencies = [
 
 [[package]]
 name = "glassmusic"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "chrono",
+ "futures-util",
  "glassmusic-connect",
  "glassmusic-core",
  "glassmusic-lyrics",
@@ -2016,6 +2017,7 @@ dependencies = [
  "i-slint-backend-winit",
  "raw-window-handle",
  "reqwest",
+ "serde",
  "serde_json",
  "slint",
  "slint-build",
@@ -2029,7 +2031,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-connect"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "axum",
  "futures-util",
@@ -2046,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-core"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "rand 0.10.4",
  "serde",
@@ -2058,7 +2060,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-lyrics"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "glassmusic-core",
  "reqwest",
@@ -2071,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-player"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "crossbeam-channel",
  "glassmusic-core",
@@ -2083,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-smoke"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "glassmusic-core",
  "glassmusic-lyrics",
@@ -2098,7 +2100,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-store"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "chrono",
  "directories",
@@ -2118,7 +2120,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-win"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "glassmusic-core",
  "muda 0.22.0",
@@ -2132,7 +2134,7 @@ dependencies = [
 
 [[package]]
 name = "glassmusic-yt"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "chrono",
  "futures-util",
@@ -3763,7 +3765,7 @@ dependencies = [
 
 [[package]]
 name = "musik-android-ffi"
-version = "0.1.0"
+version = "0.1.11"
 dependencies = [
  "chrono",
  "glassmusic-core",

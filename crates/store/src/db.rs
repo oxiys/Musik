@@ -319,6 +319,7 @@ impl Store {
                 created_at: now,
                 yt_id,
                 track_count: 0,
+                cover_thumb: None,
             })
         })
         .await
@@ -347,7 +348,11 @@ impl Store {
         self.exec(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT p.id, p.name, p.created_at, p.yt_id,
-                        (SELECT COUNT(*) FROM playlist_track pt WHERE pt.playlist_id = p.id)
+                        (SELECT COUNT(*) FROM playlist_track pt WHERE pt.playlist_id = p.id),
+                        (SELECT t.thumb FROM playlist_track pt
+                         JOIN track t ON t.id = pt.track_id
+                         WHERE pt.playlist_id = p.id AND t.thumb != ''
+                         ORDER BY pt.pos ASC LIMIT 1)
                  FROM playlist p
                  ORDER BY p.created_at DESC",
             )?;
@@ -358,6 +363,7 @@ impl Store {
                     created_at: row.get(2)?,
                     yt_id: row.get(3)?,
                     track_count: row.get::<_, i64>(4)?.max(0) as usize,
+                    cover_thumb: row.get::<_, Option<String>>(5)?.filter(|s| !s.is_empty()),
                 })
             })?;
             rows.collect::<Result<Vec<_>, _>>()
@@ -374,7 +380,11 @@ impl Store {
             let pl: Option<LocalPlaylist> = conn
                 .query_row(
                     "SELECT p.id, p.name, p.created_at, p.yt_id,
-                            (SELECT COUNT(*) FROM playlist_track pt WHERE pt.playlist_id = p.id)
+                            (SELECT COUNT(*) FROM playlist_track pt WHERE pt.playlist_id = p.id),
+                            (SELECT t.thumb FROM playlist_track pt
+                             JOIN track t ON t.id = pt.track_id
+                             WHERE pt.playlist_id = p.id AND t.thumb != ''
+                             ORDER BY pt.pos ASC LIMIT 1)
                      FROM playlist p WHERE p.id = ?1",
                     params![playlist_id],
                     |row| {
@@ -384,6 +394,7 @@ impl Store {
                             created_at: row.get(2)?,
                             yt_id: row.get(3)?,
                             track_count: row.get::<_, i64>(4)?.max(0) as usize,
+                            cover_thumb: row.get::<_, Option<String>>(5)?.filter(|s| !s.is_empty()),
                         })
                     },
                 )
@@ -418,6 +429,74 @@ impl Store {
                 params![playlist_id, next_pos, track.id.as_str()],
             )?;
             Ok(())
+        })
+        .await
+    }
+
+    pub async fn playlist_ids_for_track(&self, track_id: TrackId) -> StoreResult<Vec<i64>> {
+        self.exec(move |conn| {
+            let mut stmt = conn
+                .prepare("SELECT DISTINCT playlist_id FROM playlist_track WHERE track_id = ?1")?;
+            let rows = stmt.query_map(params![track_id.as_str()], |row| row.get(0))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(StoreError::from)
+        })
+        .await
+    }
+
+    /// Toggles membership of `track` inside `playlist_id`. Returns `true` if now added, `false` if removed.
+    pub async fn toggle_track_in_playlist(
+        &self,
+        playlist_id: i64,
+        track: Track,
+    ) -> StoreResult<bool> {
+        self.exec(move |conn| {
+            let tx = conn.transaction()?;
+            let exists: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM playlist_track WHERE playlist_id = ?1 AND track_id = ?2 LIMIT 1",
+                    params![playlist_id, track.id.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if exists.is_some() {
+                tx.execute(
+                    "DELETE FROM playlist_track WHERE playlist_id = ?1 AND track_id = ?2",
+                    params![playlist_id, track.id.as_str()],
+                )?;
+                let mut stmt = tx.prepare(
+                    "SELECT track_id FROM playlist_track WHERE playlist_id = ?1 ORDER BY pos ASC",
+                )?;
+                let ids: Vec<String> = stmt
+                    .query_map(params![playlist_id], |row| row.get(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                drop(stmt);
+                tx.execute(
+                    "DELETE FROM playlist_track WHERE playlist_id = ?1",
+                    params![playlist_id],
+                )?;
+                for (idx, tid) in ids.into_iter().enumerate() {
+                    tx.execute(
+                        "INSERT INTO playlist_track (playlist_id, pos, track_id) VALUES (?1, ?2, ?3)",
+                        params![playlist_id, idx as i64, tid],
+                    )?;
+                }
+                tx.commit()?;
+                Ok(false)
+            } else {
+                upsert_track_sync(&tx, &track)?;
+                let next_pos: i64 = tx.query_row(
+                    "SELECT COALESCE(MAX(pos) + 1, 0) FROM playlist_track WHERE playlist_id = ?1",
+                    params![playlist_id],
+                    |row| row.get(0),
+                )?;
+                tx.execute(
+                    "INSERT INTO playlist_track (playlist_id, pos, track_id) VALUES (?1, ?2, ?3)",
+                    params![playlist_id, next_pos, track.id.as_str()],
+                )?;
+                tx.commit()?;
+                Ok(true)
+            }
         })
         .await
     }

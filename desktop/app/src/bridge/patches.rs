@@ -388,10 +388,22 @@ impl UiBridge {
                         self.home_tracks_by_id.clear();
                         let model = self.build_shelves_model(&shelves);
                         ui.set_home_shelves(ModelRc::from(model));
+                        let extra: Vec<Track> = self
+                            .home_heavy_rotation_cache
+                            .iter()
+                            .chain(self.home_for_you_cache.iter())
+                            .cloned()
+                            .collect();
+                        for tr in extra {
+                            self.insert_home_track(tr);
+                        }
                         self.spawn_shelf_thumbs(ShelfFeedTarget::Home, shelves);
                     }
                     Err(err) => ui.set_home_error(err.into()),
                 }
+            }
+            UiPatch::HomePersonalized(personal) => {
+                self.apply_home_personalization(&app, personal);
             }
             UiPatch::ExploreLoaded(res) => {
                 let ui = app.global::<AppUi>();
@@ -681,16 +693,85 @@ impl UiBridge {
                 self.recompute_search_inline_suffix(&ui, &current_q);
             }
             UiPatch::LocalPlaylists(pls) => {
+                self.local_playlists_cache = pls.clone();
+                // Preserve already-decoded covers when URL matches to avoid flicker on track add/remove
+                let mut prev_covers: HashMap<String, Image> = HashMap::new();
+                let existing = app.global::<AppUi>().get_local_playlists();
+                if let Some(vm) = existing
+                    .as_any()
+                    .downcast_ref::<VecModel<PlaylistSummary>>()
+                {
+                    for i in 0..vm.row_count() {
+                        if let Some(row) = vm.row_data(i)
+                            && row.has_cover
+                            && !row.thumb_url.is_empty()
+                        {
+                            prev_covers.insert(row.thumb_url.to_string(), row.cover);
+                        }
+                    }
+                }
                 let rows: Vec<PlaylistSummary> = pls
-                    .into_iter()
-                    .map(|p| PlaylistSummary {
-                        id: p.id as i32,
-                        name: p.name.into(),
-                        count_text: format!("{} brani", p.track_count).into(),
+                    .iter()
+                    .map(|p| {
+                        let initial = playlist_monogram(&p.name);
+                        let thumb = p.cover_thumb.clone().unwrap_or_default();
+                        let existing_img = prev_covers.get(&thumb).cloned();
+                        let has_cover = existing_img.is_some();
+                        PlaylistSummary {
+                            id: p.id as i32,
+                            name: p.name.as_str().into(),
+                            initial: initial.into(),
+                            count_text: format!("{} brani", p.track_count).into(),
+                            thumb_url: thumb.into(),
+                            cover: existing_img.unwrap_or_default(),
+                            has_cover,
+                            selected: false,
+                        }
                     })
                     .collect();
                 app.global::<AppUi>()
                     .set_local_playlists(ModelRc::from(Rc::new(VecModel::from(rows))));
+                if app.global::<AppUi>().get_playlist_picker_open() {
+                    self.sync_picker_playlists(&app);
+                }
+                self.spawn_playlist_thumbs(pls);
+            }
+            UiPatch::PlaylistPickerLoaded {
+                track,
+                member_playlist_ids,
+            } => {
+                let ui = app.global::<AppUi>();
+                ui.set_picker_track_id(track.id.as_str().into());
+                ui.set_picker_track_title(track.title.as_str().into());
+                ui.set_picker_track_artist(track.artist_display().into());
+                ui.set_picker_track_has_cover(false);
+                ui.set_picker_track_cover(Image::default());
+                let thumb = track.thumb.clone();
+                let tid = track.id.as_str().to_owned();
+                self.picker_track = Some(track);
+                self.picker_member_ids = member_playlist_ids;
+                self.sync_picker_playlists(&app);
+                ui.set_playlist_picker_open(true);
+
+                if !thumb.is_empty() {
+                    let images = self.images.clone();
+                    let app_w = self.app.clone();
+                    self.rt.spawn(async move {
+                        if let Some(img) = images.load(&thumb, 96).await {
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(a) = app_w.upgrade() {
+                                    let ui = a.global::<AppUi>();
+                                    if ui.get_picker_track_id().as_str() == tid {
+                                        ui.set_picker_track_cover(rgba_to_slint_image(
+                                            img.width, img.height, &img.rgba,
+                                        ));
+                                        ui.set_picker_track_has_cover(true);
+                                    }
+                                }
+                            });
+                        }
+                    });
+                }
             }
             UiPatch::LocalPlaylistTracks { playlist, tracks } => {
                 let ui = app.global::<AppUi>();
@@ -826,6 +907,44 @@ impl UiBridge {
                     _ => ui.set_health_banner_visible(false),
                 }
             }
+            UiPatch::UpdateAvailable(info) => {
+                let st = app.global::<SettingsState>();
+                match info {
+                    Some(upd) => {
+                        st.set_update_available(true);
+                        st.set_update_version(upd.version.as_str().into());
+                        st.set_update_changelog(upd.changelog.as_str().into());
+                        st.set_update_size_text(if upd.asset_size_bytes > 0 {
+                            format_bytes(upd.asset_size_bytes).into()
+                        } else {
+                            "".into()
+                        });
+                        st.set_update_has_zip(upd.download_url.is_some());
+                        st.set_update_dialog_open(true);
+                        self.pending_update = Some(upd);
+                    }
+                    None => {
+                        st.set_update_available(false);
+                        st.set_update_version("".into());
+                        st.set_update_changelog("".into());
+                        st.set_update_size_text("".into());
+                        st.set_update_has_zip(false);
+                        self.pending_update = None;
+                    }
+                }
+            }
+            UiPatch::UpdateStatus {
+                checking,
+                downloading,
+                progress_pct,
+                status_text,
+            } => {
+                let st = app.global::<SettingsState>();
+                st.set_update_checking(checking);
+                st.set_update_downloading(downloading);
+                st.set_update_progress(i32::from(progress_pct));
+                st.set_update_status_text(status_text.into());
+            }
             UiPatch::PromptYtDlp => {
                 app.global::<AppUi>().set_ytdlp_prompt_visible(true);
             }
@@ -907,6 +1026,7 @@ impl UiBridge {
                 }
             }
             UiPatch::MiniPlayerVisible(show) => {
+                app.global::<SettingsState>().set_mini_visible(show);
                 if let Some(tm) = self.tray_menu.upgrade() {
                     tm.set_mini_visible(show);
                 }
@@ -2052,6 +2172,268 @@ impl UiBridge {
         }
     }
 
+    fn sync_picker_playlists(&self, app: &AppWindow) {
+        let ui = app.global::<AppUi>();
+        let mut covers: HashMap<i32, (Image, bool)> = HashMap::new();
+        let lp = ui.get_local_playlists();
+        if let Some(vm) = lp.as_any().downcast_ref::<VecModel<PlaylistSummary>>() {
+            for i in 0..vm.row_count() {
+                if let Some(row) = vm.row_data(i) {
+                    covers.insert(row.id, (row.cover, row.has_cover));
+                }
+            }
+        }
+        let rows: Vec<PlaylistSummary> = self
+            .local_playlists_cache
+            .iter()
+            .map(|p| {
+                let pid = p.id as i32;
+                let (cover, has_cover) = covers.remove(&pid).unwrap_or((Image::default(), false));
+                PlaylistSummary {
+                    id: pid,
+                    name: p.name.as_str().into(),
+                    initial: playlist_monogram(&p.name).into(),
+                    count_text: format!("{} brani", p.track_count).into(),
+                    thumb_url: p.cover_thumb.clone().unwrap_or_default().into(),
+                    cover,
+                    has_cover,
+                    selected: self.picker_member_ids.contains(&p.id),
+                }
+            })
+            .collect();
+        ui.set_picker_playlists(ModelRc::from(Rc::new(VecModel::from(rows))));
+    }
+
+    fn spawn_playlist_thumbs(&self, pls: Vec<LocalPlaylist>) {
+        let gen_ref = Arc::clone(&self.thumb_gen);
+        let expected_gen = gen_ref.load(Ordering::Relaxed);
+        for (idx, pl) in pls.into_iter().enumerate() {
+            let Some(url) = pl.cover_thumb.filter(|u| !u.is_empty()) else {
+                continue;
+            };
+            let pid = pl.id as i32;
+            let images = self.images.clone();
+            let app_w = self.app.clone();
+            let gen_ref = Arc::clone(&gen_ref);
+            self.rt.spawn(async move {
+                if let Some(img) = images.load(&url, 64).await {
+                    if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                        return;
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                            return;
+                        }
+                        if let Some(a) = app_w.upgrade() {
+                            let slint_img = rgba_to_slint_image(img.width, img.height, &img.rgba);
+                            let ui = a.global::<AppUi>();
+                            let lp = ui.get_local_playlists();
+                            if let Some(vm) =
+                                lp.as_any().downcast_ref::<VecModel<PlaylistSummary>>()
+                                && let Some(mut row) = vm.row_data(idx)
+                                && row.id == pid
+                            {
+                                row.cover = slint_img.clone();
+                                row.has_cover = true;
+                                vm.set_row_data(idx, row);
+                            }
+                            let pp = ui.get_picker_playlists();
+                            if let Some(vm) =
+                                pp.as_any().downcast_ref::<VecModel<PlaylistSummary>>()
+                            {
+                                for i in 0..vm.row_count() {
+                                    if let Some(mut row) = vm.row_data(i)
+                                        && row.id == pid
+                                    {
+                                        row.cover = slint_img.clone();
+                                        row.has_cover = true;
+                                        vm.set_row_data(i, row);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    fn apply_home_personalization(
+        &mut self,
+        app: &AppWindow,
+        personal: glassmusic_core::HomePersonalization,
+    ) {
+        let ui = app.global::<AppUi>();
+        self.home_top_artists_cache = personal.top_artists.clone();
+        self.home_heavy_rotation_cache = personal.heavy_rotation.clone();
+        self.home_for_you_cache = personal.for_you_tracks.clone();
+
+        for tr in personal
+            .heavy_rotation
+            .iter()
+            .chain(personal.for_you_tracks.iter())
+        {
+            self.insert_home_track(tr.clone());
+        }
+
+        // 1. Top Artists horizontal pills
+        let artist_rows: Vec<HomeArtistChip> = personal
+            .top_artists
+            .iter()
+            .map(|a| HomeArtistChip {
+                name: a.name.as_str().into(),
+                artist_id: a.artist_id.clone().unwrap_or_default().into(),
+                initial: playlist_monogram(&a.name).into(),
+                thumb_url: a.thumb.as_str().into(),
+                cover: Image::default(),
+                has_cover: false,
+                seed_track_id: a
+                    .seed_track
+                    .as_ref()
+                    .map(|t| t.id.as_str().to_owned())
+                    .unwrap_or_default()
+                    .into(),
+            })
+            .collect();
+        ui.set_home_top_artists(ModelRc::from(Rc::new(VecModel::from(artist_rows))));
+
+        // 2. Heavy Rotation cards
+        let heavy_cards: Vec<CardItem> = personal
+            .heavy_rotation
+            .iter()
+            .map(|tr| CardItem {
+                id: tr.id.as_str().into(),
+                kind: "track".into(),
+                title: tr.title.as_str().into(),
+                subtitle: tr.artist_display().into(),
+                thumb_url: tr.thumb.as_str().into(),
+                cover: Image::default(),
+            })
+            .collect();
+        ui.set_home_heavy_rotation(ModelRc::from(Rc::new(VecModel::from(heavy_cards))));
+
+        // 3. Picked For You cards
+        ui.set_home_for_you_seed(personal.for_you_seed.into());
+        let fy_cards: Vec<CardItem> = personal
+            .for_you_tracks
+            .iter()
+            .map(|tr| CardItem {
+                id: tr.id.as_str().into(),
+                kind: "track".into(),
+                title: tr.title.as_str().into(),
+                subtitle: tr.artist_display().into(),
+                thumb_url: tr.thumb.as_str().into(),
+                cover: Image::default(),
+            })
+            .collect();
+        ui.set_home_for_you_items(ModelRc::from(Rc::new(VecModel::from(fy_cards))));
+
+        // Spawn cached thumbnails asynchronously
+        let gen_ref = Arc::clone(&self.thumb_gen);
+        let expected_gen = gen_ref.load(Ordering::Relaxed);
+
+        for (idx, a) in personal.top_artists.into_iter().enumerate() {
+            if a.thumb.is_empty() {
+                continue;
+            }
+            let expected_name = a.name;
+            let url = a.thumb;
+            let images = self.images.clone();
+            let app_w = self.app.clone();
+            let gen_ref = Arc::clone(&gen_ref);
+            self.rt.spawn(async move {
+                if let Some(img) = images.load(&url, 64).await {
+                    if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                        return;
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                            return;
+                        }
+                        if let Some(app) = app_w.upgrade() {
+                            let m = app.global::<AppUi>().get_home_top_artists();
+                            if let Some(vm) = m.as_any().downcast_ref::<VecModel<HomeArtistChip>>()
+                                && let Some(mut row) = vm.row_data(idx)
+                                && row.name.as_str() == expected_name
+                            {
+                                row.cover = rgba_to_slint_image(img.width, img.height, &img.rgba);
+                                row.has_cover = true;
+                                vm.set_row_data(idx, row);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
+        for (idx, tr) in personal.heavy_rotation.into_iter().enumerate() {
+            if tr.thumb.is_empty() {
+                continue;
+            }
+            let expected_id = tr.id.as_str().to_owned();
+            let url = tr.thumb;
+            let images = self.images.clone();
+            let app_w = self.app.clone();
+            let gen_ref = Arc::clone(&gen_ref);
+            self.rt.spawn(async move {
+                if let Some(img) = images.load(&url, CARD_THUMB_PX).await {
+                    if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                        return;
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                            return;
+                        }
+                        if let Some(app) = app_w.upgrade() {
+                            let m = app.global::<AppUi>().get_home_heavy_rotation();
+                            if let Some(vm) = m.as_any().downcast_ref::<VecModel<CardItem>>()
+                                && let Some(mut row) = vm.row_data(idx)
+                                && row.id.as_str() == expected_id
+                            {
+                                row.cover = rgba_to_slint_image(img.width, img.height, &img.rgba);
+                                vm.set_row_data(idx, row);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
+        for (idx, tr) in personal.for_you_tracks.into_iter().enumerate() {
+            if tr.thumb.is_empty() {
+                continue;
+            }
+            let expected_id = tr.id.as_str().to_owned();
+            let url = tr.thumb;
+            let images = self.images.clone();
+            let app_w = self.app.clone();
+            let gen_ref = Arc::clone(&gen_ref);
+            self.rt.spawn(async move {
+                if let Some(img) = images.load(&url, CARD_THUMB_PX).await {
+                    if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                        return;
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if gen_ref.load(Ordering::Relaxed) != expected_gen {
+                            return;
+                        }
+                        if let Some(app) = app_w.upgrade() {
+                            let m = app.global::<AppUi>().get_home_for_you_items();
+                            if let Some(vm) = m.as_any().downcast_ref::<VecModel<CardItem>>()
+                                && let Some(mut row) = vm.row_data(idx)
+                                && row.id.as_str() == expected_id
+                            {
+                                row.cover = rgba_to_slint_image(img.width, img.height, &img.rgba);
+                                vm.set_row_data(idx, row);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+    }
+
     pub(super) fn find_track_by_id(&self, id: &str) -> Option<Track> {
         self.current_track
             .iter()
@@ -2061,6 +2443,8 @@ impl UiBridge {
             .chain(self.liked_tracks.iter())
             .chain(self.recent_tracks.iter())
             .chain(self.queue_tracks.iter())
+            .chain(self.home_heavy_rotation_cache.iter())
+            .chain(self.home_for_you_cache.iter())
             .find(|t| t.id.as_str() == id)
             .cloned()
             .or_else(|| self.home_tracks_by_id.get(id).cloned())
@@ -2080,5 +2464,33 @@ fn clear_track_model_covers(model: &VecModel<TrackRow>) {
             row.cover = Image::default();
             model.set_row_data(i, row);
         }
+    }
+}
+
+fn playlist_monogram(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().filter(|w| !w.is_empty()).collect();
+    if words.len() >= 2 {
+        let mut out = String::new();
+        for w in words.iter().take(2) {
+            if let Some(ch) = w.chars().next() {
+                for up in ch.to_uppercase() {
+                    out.push(up);
+                }
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+    }
+    let mut out = String::new();
+    for ch in name.trim().chars().take(2) {
+        for up in ch.to_uppercase() {
+            out.push(up);
+        }
+    }
+    if out.is_empty() {
+        "♪".to_owned()
+    } else {
+        out
     }
 }

@@ -142,6 +142,13 @@ export component NowPlayingPage inherits Rectangle {
                 }
 
                 IconButton {
+                    icon: "playlist-add";
+                    icon-size: 16px;
+                    btn-size: 36px;
+                    clicked => { AppUi.open-playlist-picker(NowPlaying.track-id); }
+                }
+
+                IconButton {
                     icon: "radio";
                     icon-size: 16px;
                     btn-size: 36px;
@@ -159,6 +166,7 @@ export component NowPlayingPage inherits Rectangle {
                         AppUi.ctx-track-title = NowPlaying.title;
                         AppUi.ctx-album-id = NowPlaying.album-id;
                         AppUi.ctx-artist-id = NowPlaying.artist-id;
+                        AppUi.ctx-track-liked = NowPlaying.liked;
                         AppUi.ctx-open = true;
                     }
                 }

@@ -121,6 +121,19 @@ export component ContextMenuOverlay inherits Rectangle {
             Rectangle { height: 1px; background: Theme.stroke; }
 
             MenuRow {
+                icon: "playlist-add";
+                label: "Aggiungi a playlist…";
+                clicked => { AppUi.ctx-open = false; AppUi.ctx-open-playlist-picker(); }
+            }
+            MenuRow {
+                icon: AppUi.ctx-track-liked ? "heart-filled" : "heart";
+                label: AppUi.ctx-track-liked ? "Rimuovi dai Mi piace" : "Aggiungi ai Mi piace";
+                clicked => { AppUi.ctx-open = false; AppUi.ctx-toggle-like(); }
+            }
+
+            Rectangle { height: 1px; background: Theme.stroke; }
+
+            MenuRow {
                 icon: "play-next";
                 label: "Riproduci dopo";
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-play-next(); }
@@ -145,13 +158,6 @@ export component ContextMenuOverlay inherits Rectangle {
                 icon: "artist";
                 label: "Vai all'artista";
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-go-artist(); }
-            }
-
-            if AppUi.local-playlists.length > 0 : Rectangle { height: 1px; background: Theme.stroke; }
-            for pl in AppUi.local-playlists : MenuRow {
-                icon: "queue";
-                label: "Aggiungi a: \{pl.name}";
-                clicked => { AppUi.ctx-open = false; AppUi.ctx-add-to-playlist(pl.id); }
             }
 
             Rectangle { height: 1px; background: Theme.stroke; }

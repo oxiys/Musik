@@ -165,6 +165,7 @@ export component PillButton inherits Rectangle {
     in property <string> label;
     in property <string> icon: "";
     in property <bool> selected: false;
+    in property <bool> enabled: true;
     callback clicked();
 
     height: 32px;
@@ -173,12 +174,13 @@ export component PillButton inherits Rectangle {
     preferred-width: content.preferred-width;
     border-radius: Theme.radius-pill;
     clip: true;
+    opacity: enabled ? 1.0 : 0.48;
     background: selected ? Theme.accent
-              : ta.pressed ? Theme.surface-3
-              : ta.has-hover ? Theme.surface-2
+              : (enabled && ta.pressed) ? Theme.surface-3
+              : (enabled && ta.has-hover) ? Theme.surface-2
               : Theme.surface-1;
     border-width: 1px;
-    border-color: selected ? Theme.accent : (ta.has-hover ? Theme.stroke-strong : Theme.stroke);
+    border-color: selected ? Theme.accent : ((enabled && ta.has-hover) ? Theme.stroke-strong : Theme.stroke);
     animate background { duration: Theme.fast; easing: ease-out; }
     animate border-color { duration: Theme.fast; }
 
@@ -187,7 +189,8 @@ export component PillButton inherits Rectangle {
         y: 0px;
         width: 100%;
         height: 100%;
-        mouse-cursor: pointer;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 

@@ -505,6 +505,37 @@ pub struct LocalPlaylist {
     pub created_at: i64,
     pub yt_id: Option<String>,
     pub track_count: usize,
+    #[serde(default)]
+    pub cover_thumb: Option<String>,
+}
+
+/// Zero-overhead on-device Home taste profile computed from local SQLite play history & likes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct HomeArtistPill {
+    pub name: String,
+    pub artist_id: Option<String>,
+    pub thumb: String,
+    pub seed_track: Option<Track>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct HomePersonalization {
+    pub top_artists: Vec<HomeArtistPill>,
+    pub heavy_rotation: Vec<Track>,
+    pub for_you_seed: String,
+    pub for_you_tracks: Vec<Track>,
+}
+
+/// Metadata for an available GitHub Releases update (lazy 30-day or manual check).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AppUpdateInfo {
+    pub version: String,
+    pub tag: String,
+    pub changelog: String,
+    pub download_url: Option<String>,
+    pub html_url: String,
+    pub asset_name: String,
+    pub asset_size_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -760,6 +791,9 @@ pub struct AppSettings {
     pub visitor_data: Option<String>,
     pub ytdlp_confirmed: bool,
     pub last_health_check_utc: i64,
+    /// Last GitHub Releases update check timestamp (UTC seconds; lazy 30-day cadence).
+    #[serde(default)]
+    pub last_update_check_utc: i64,
     pub language: String,
     /// Musik Connect (local LAN remote control for phone PWA / future Android app).
     #[serde(default = "default_true")]
@@ -794,6 +828,7 @@ impl Default for AppSettings {
             visitor_data: None,
             ytdlp_confirmed: false,
             last_health_check_utc: 0,
+            last_update_check_utc: 0,
             language: String::from("it"),
             remote_enabled: true,
             remote_port: default_remote_port(),
@@ -945,6 +980,15 @@ pub enum Command {
         playlist_id: i64,
         track: Track,
     },
+    OpenPlaylistPicker(Track),
+    ToggleTrackInPlaylist {
+        playlist_id: i64,
+        track: Track,
+    },
+    CreatePlaylistAndAddTrack {
+        name: String,
+        track: Track,
+    },
     MoveTrackInPlaylist {
         playlist_id: i64,
         from: usize,
@@ -987,6 +1031,10 @@ pub enum Command {
     ClearImageCache,
     VacuumDatabase,
     RunHealthCheck,
+    CheckForUpdates {
+        manual: bool,
+    },
+    DownloadAndInstallUpdate,
     ConfirmYtDlpDownload(bool),
     OpenLogsFolder,
     // Window & lifecycle
@@ -1048,6 +1096,7 @@ pub enum UiPatch {
     },
     SearchLoading(bool),
     HomeLoaded(Result<Vec<Shelf>, String>),
+    HomePersonalized(HomePersonalization),
     ExploreLoaded(Result<Vec<Shelf>, String>),
     SearchLoaded {
         result: Result<SearchResults, String>,
@@ -1066,6 +1115,10 @@ pub enum UiPatch {
     LikedLoaded(Vec<Track>),
     RecentLoaded(Vec<Track>),
     LocalPlaylists(Vec<LocalPlaylist>),
+    PlaylistPickerLoaded {
+        track: Track,
+        member_playlist_ids: Vec<i64>,
+    },
     LocalPlaylistTracks {
         playlist: LocalPlaylist,
         tracks: Vec<Track>,
@@ -1077,6 +1130,13 @@ pub enum UiPatch {
         db_bytes: u64,
     },
     HealthBanner(Option<HealthStatus>),
+    UpdateAvailable(Option<AppUpdateInfo>),
+    UpdateStatus {
+        checking: bool,
+        downloading: bool,
+        progress_pct: u8,
+        status_text: String,
+    },
     PromptYtDlp,
     Toast(String),
     ImportProgress {

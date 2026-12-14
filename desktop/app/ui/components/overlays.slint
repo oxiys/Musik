@@ -428,7 +428,7 @@ export component ShortcutsOverlay inherits Rectangle {
                         color: Theme.text-3;
                     }
                     ShortcutRow { desc: "Cerca subito"; keys: "Ctrl + F"; }
-                    ShortcutRow { desc: "Apri / Chiudi sidebar"; keys: "Ctrl + B"; }
+                    ShortcutRow { desc: "Espandi / Comprimi sidebar"; keys: "Ctrl + B"; }
                     ShortcutRow { desc: "Indietro / Avanti pagina"; keys: "Alt + ← / →"; }
                     ShortcutRow { desc: "Apri / Chiudi Testi"; keys: "L"; }
                     ShortcutRow { desc: "Apri / Chiudi Coda"; keys: "Q"; }
@@ -436,6 +436,451 @@ export component ShortcutsOverlay inherits Rectangle {
                     ShortcutRow { desc: "Dynamic Island"; keys: "Ctrl + M"; }
                     ShortcutRow { desc: "Mostra scorciatoie"; keys: "?"; }
                     ShortcutRow { desc: "Chiudi pannelli / Esci"; keys: "Esc"; }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Multi-Select Playlist Picker Modal (1:1 Android parity: covers, multi-checkboxes, inline create)
+// ---------------------------------------------------------------------------------------------
+export component PlaylistPickerDialog inherits Rectangle {
+    visible: AppUi.playlist-picker-open;
+    width: 100%;
+    height: 100%;
+    background: #00000080;
+
+    property <string> new-name: "";
+
+    if AppUi.playlist-picker-open : TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        clicked => {
+            root.new-name = "";
+            AppUi.playlist-picker-open = false;
+        }
+    }
+
+    if AppUi.playlist-picker-open : GlassPanel {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 440px;
+        height: min(parent.height - 96px, picker-col.preferred-height);
+        elevated: true;
+        background: Theme.surface-overlay;
+        border-width: 1px;
+        border-color: Theme.stroke-strong;
+        clip: true;
+
+        TouchArea {
+            x: 0px; y: 0px; width: 100%; height: 100%;
+        }
+
+        picker-col := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            padding: Theme.sp-4;
+            spacing: Theme.sp-3;
+
+            // Header with track preview
+            HorizontalLayout {
+                spacing: Theme.sp-3;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Theme.sp-3;
+
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 9px;
+                        background: Theme.surface-2;
+                        border-width: 1px;
+                        border-color: Theme.stroke;
+                        clip: true;
+
+                        if AppUi.picker-track-has-cover : Image {
+                            width: 100%;
+                            height: 100%;
+                            source: AppUi.picker-track-cover;
+                            image-fit: cover;
+                        }
+                        if !AppUi.picker-track-has-cover : AppleIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            name: "music";
+                            size: 18px;
+                            icon-color: Theme.text-3;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: "Salva nelle playlist";
+                            font-family: Theme.font-sans;
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: Theme.text-1;
+                        }
+                        Text {
+                            text: AppUi.picker-track-artist != ""
+                                ? "\{AppUi.picker-track-title} · \{AppUi.picker-track-artist}"
+                                : AppUi.picker-track-title;
+                            font-family: Theme.font-sans;
+                            font-size: Theme.caption;
+                            color: Theme.text-2;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: "close";
+                    icon-size: 14px;
+                    btn-size: 28px;
+                    clicked => {
+                        root.new-name = "";
+                        AppUi.playlist-picker-open = false;
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.separator; }
+
+            // Inline Quick-Create Playlist Row
+            HorizontalLayout {
+                spacing: Theme.sp-2;
+
+                GlassSearchInput {
+                    horizontal-stretch: 1;
+                    height: 36px;
+                    placeholder: "Nuova playlist…";
+                    shortcut-hint: "";
+                    text <=> root.new-name;
+                    submitted(val) => {
+                        if (val != "") {
+                            AppUi.picker-create-and-add(val);
+                            root.new-name = "";
+                        }
+                    }
+                }
+
+                PrimaryButton {
+                    label: "Crea";
+                    icon: "plus";
+                    enabled: root.new-name != "";
+                    clicked => {
+                        if (root.new-name != "") {
+                            AppUi.picker-create-and-add(root.new-name);
+                            root.new-name = "";
+                        }
+                    }
+                }
+            }
+
+            // Scrollable checklist of playlists with real cover thumbnails
+            if AppUi.picker-playlists.length == 0 : Rectangle {
+                height: 72px;
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: "Nessuna playlist locale. Creane una qui sopra per salvare subito il brano.";
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    color: Theme.text-3;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if AppUi.picker-playlists.length > 0 : Flickable {
+                height: min(280px, AppUi.picker-playlists.length * 52px);
+                content-width: self.width;
+                content-height: AppUi.picker-playlists.length * 52px;
+
+                VerticalLayout {
+                    width: parent.width;
+                    spacing: 4px;
+
+                    for pl in AppUi.picker-playlists : Rectangle {
+                        height: 48px;
+                        border-radius: 10px;
+                        background: pl.selected ? Theme.accent.transparentize(0.86)
+                                  : row-ta.has-hover ? Theme.surface-2
+                                  : Theme.surface-1;
+                        border-width: 1px;
+                        border-color: pl.selected ? Theme.accent.transparentize(0.45) : Theme.stroke;
+                        animate background { duration: Theme.fast; }
+                        animate border-color { duration: Theme.fast; }
+
+                        row-ta := TouchArea {
+                            x: 0px; y: 0px; width: 100%; height: 100%;
+                            mouse-cursor: pointer;
+                            clicked => { AppUi.picker-toggle-playlist(pl.id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                y: (parent.height - 34px) / 2;
+                                border-radius: 7px;
+                                background: Theme.surface-2;
+                                border-width: 1px;
+                                border-color: Theme.stroke;
+                                clip: true;
+
+                                if pl.has-cover : Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: pl.cover;
+                                    image-fit: cover;
+                                }
+                                if !pl.has-cover : Text {
+                                    width: 100%;
+                                    height: 100%;
+                                    text: pl.initial;
+                                    font-family: Theme.font-sans;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    color: Theme.text-2;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 1px;
+
+                                Text {
+                                    text: pl.name;
+                                    font-family: Theme.font-sans;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: pl.count-text;
+                                    font-family: Theme.font-sans;
+                                    font-size: 11px;
+                                    color: Theme.text-3;
+                                    overflow: elide;
+                                }
+                            }
+
+                            // Crisp multi-select checkbox pill
+                            Rectangle {
+                                width: 22px;
+                                height: 22px;
+                                y: (parent.height - 22px) / 2;
+                                border-radius: 7px;
+                                background: pl.selected ? Theme.accent : transparent;
+                                border-width: pl.selected ? 0px : 1.5px;
+                                border-color: Theme.text-3;
+                                animate background { duration: Theme.fast; }
+
+                                if pl.selected : AppleIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    name: "check";
+                                    size: 13px;
+                                    icon-color: Theme.text-on-accent;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                PrimaryButton {
+                    label: "Fine";
+                    clicked => {
+                        root.new-name = "";
+                        AppUi.playlist-picker-open = false;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Silent GitHub Releases App Updater Dialog (changelog + live ZIP download & self-swap)
+// ---------------------------------------------------------------------------------------------
+export component AppUpdateDialog inherits Rectangle {
+    visible: SettingsState.update-dialog-open;
+    width: 100%;
+    height: 100%;
+    background: #00000080;
+
+    if SettingsState.update-dialog-open : TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        clicked => {
+            if (!SettingsState.update-downloading) {
+                SettingsState.update-dialog-open = false;
+            }
+        }
+    }
+
+    if SettingsState.update-dialog-open : GlassPanel {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 480px;
+        height: min(parent.height - 96px, upd-col.preferred-height);
+        elevated: true;
+        background: Theme.surface-overlay;
+        border-width: 1px;
+        border-color: Theme.stroke-strong;
+        clip: true;
+
+        TouchArea {
+            x: 0px; y: 0px; width: 100%; height: 100%;
+        }
+
+        upd-col := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            padding: Theme.sp-6;
+            spacing: Theme.sp-4;
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: Theme.sp-3;
+
+                HorizontalLayout {
+                    spacing: Theme.sp-3;
+
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 10px;
+                        clip: true;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: @image-url("../../../../assets/musik-logo.png");
+                            image-fit: cover;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: "Aggiornamento disponibile";
+                            font-family: Theme.font-sans;
+                            font-size: 16px;
+                            font-weight: 800;
+                            color: Theme.text-1;
+                        }
+                        Text {
+                            text: "v\{SettingsState.app-version}  →  v\{SettingsState.update-version}" + (SettingsState.update-size-text != "" ? " · \{SettingsState.update-size-text}" : "");
+                            font-family: Theme.font-sans;
+                            font-size: Theme.caption;
+                            font-weight: 600;
+                            color: Theme.accent;
+                        }
+                    }
+                }
+
+                if !SettingsState.update-downloading : IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: "close";
+                    icon-size: 14px;
+                    btn-size: 28px;
+                    clicked => { SettingsState.update-dialog-open = false; }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.separator; }
+
+            Flickable {
+                height: min(220px, max(88px, cl-txt.preferred-height + 16px));
+                content-width: self.width;
+                content-height: cl-txt.preferred-height + 16px;
+
+                cl-txt := Text {
+                    x: 2px;
+                    y: 4px;
+                    width: parent.width - 4px;
+                    text: SettingsState.update-changelog != "" ? SettingsState.update-changelog : "Miglioramenti alle prestazioni, stabilità e nuove funzioni.";
+                    font-family: Theme.font-sans;
+                    font-size: 12.5px;
+                    color: Theme.text-2;
+                    wrap: word-wrap;
+                }
+            }
+
+            if SettingsState.update-downloading || SettingsState.update-status-text != "" : VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: SettingsState.update-status-text;
+                    font-family: Theme.font-sans;
+                    font-size: Theme.caption;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    overflow: elide;
+                }
+                if SettingsState.update-downloading : Rectangle {
+                    height: 5px;
+                    border-radius: 2.5px;
+                    background: Theme.surface-2;
+                    clip: true;
+
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        height: parent.height;
+                        width: parent.width * clamp(SettingsState.update-progress, 3, 100) / 100;
+                        border-radius: 2.5px;
+                        background: Theme.accent;
+                        animate width { duration: 140ms; }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: Theme.sp-2;
+
+                PillButton {
+                    label: "Apri su GitHub";
+                    icon: "restore";
+                    enabled: !SettingsState.update-downloading;
+                    clicked => { SettingsState.open-update-release-page(); }
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.sp-2;
+
+                    if !SettingsState.update-downloading : PillButton {
+                        label: "Più tardi";
+                        clicked => { SettingsState.update-dialog-open = false; }
+                    }
+                    if SettingsState.update-has-zip : PrimaryButton {
+                        label: SettingsState.update-downloading ? "Scaricamento…" : "Scarica e aggiorna";
+                        icon: "download";
+                        enabled: !SettingsState.update-downloading;
+                        clicked => { SettingsState.download-and-install-update(); }
+                    }
                 }
             }
         }
