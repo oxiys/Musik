@@ -5,6 +5,7 @@ androidxLifecycle = "2.10.0"
 androidxActivity = "1.13.0"
 androidxComposeBom = "2026.03.01"
 androidxMedia3 = "1.6.1"
+jellyfinMedia3Ffmpeg = "1.6.1+2"
 androidxTest = "1.7.0"
 androidxTestExt = "1.3.0"
 androidxTestRunner = "1.7.0"
@@ -38,6 +39,7 @@ androidx-media3-datasource-okhttp = { module = "androidx.media3:media3-datasourc
 androidx-media3-database = { module = "androidx.media3:media3-database", version.ref = "androidxMedia3" }
 androidx-media3-session = { module = "androidx.media3:media3-session", version.ref = "androidxMedia3" }
 androidx-media3-common = { module = "androidx.media3:media3-common", version.ref = "androidxMedia3" }
+jellyfin-media3-ffmpeg-decoder = { module = "org.jellyfin.media3:media3-ffmpeg-decoder", version.ref = "jellyfinMedia3Ffmpeg" }
 
 # Lightweight image loading (Coil 3) + shared OkHttp for Musik Connect WebSockets
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }

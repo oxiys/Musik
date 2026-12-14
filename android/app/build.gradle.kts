@@ -14,8 +14,8 @@ android {
     applicationId = "com.musik.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 11
-    versionName = "0.1.10"
+    versionCode = 12
+    versionName = "0.1.11"
 
     ndk {
       abiFilters += listOf("arm64-v8a")
@@ -87,6 +87,7 @@ dependencies {
   implementation(libs.androidx.media3.database)
   implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.common)
+  implementation(libs.jellyfin.media3.ffmpeg.decoder)
 
   // Low-RAM Coil 3 + shared OkHttp client (covers + Musik Connect WebSocket)
   implementation(libs.coil.compose)

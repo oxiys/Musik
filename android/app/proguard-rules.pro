@@ -17,3 +17,6 @@
 -keepclassmembers class com.musik.app.data.** {
     *** Companion;
 }
+
+# Keep in-process ARM64 NEON FFmpeg audio decoder JNI bridge
+-keep class androidx.media3.decoder.ffmpeg.** { *; }

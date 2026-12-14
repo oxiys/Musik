@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="584" viewBox="0 0 1040 584" role="img" aria-label="Musik vs Metrolist vs Spotify Android Performance Benchmark on Pixel 10 Pro">
+  <defs>
+    <linearGradient id="musikGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FA2D48"/>
+      <stop offset="100%" stop-color="#D91636"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect x="0.5" y="0.5" width="1039" height="583" rx="16" fill="#FFFFFF" stroke="#D0D7DE" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="28" y="36" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#1F2328">Android Performance Benchmark — Google Pixel 10 Pro</text>
+  <text x="28" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#57606A">Tensor G5 · Android 16 · Isolated per-app runs · Identical ~66.5s continuous audio · Lower is better</text>
+
+  <!-- Legend -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">
+    <rect x="614" y="29" width="10" height="10" rx="3" fill="url(#musikGrad)"/>
+    <text x="630" y="38.5" fill="#1F2328">Musik (FFmpeg NEON)</text>
+
+    <rect x="782" y="29" width="10" height="10" rx="3" fill="#627EA8"/>
+    <text x="798" y="38.5" fill="#57606A">Metrolist v14.1</text>
+
+    <rect x="906" y="29" width="10" height="10" rx="3" fill="#5E8A74"/>
+    <text x="922" y="38.5" fill="#57606A">Spotify 9.2.8</text>
+  </g>
+
+
+  <!-- Card 1: Memory Footprint -->
+  <rect x="28" y="80" width="484" height="236" rx="12" fill="#F6F8FA" stroke="#D8DEE4" stroke-width="1"/>
+  <text x="48" y="109" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2328">Memory Footprint (Total PSS)</text>
+  <rect x="386" y="93" width="108" height="22" rx="11" fill="#FFEBEF" stroke="#F5B5C0" stroke-width="1"/>
+  <text x="440" y="108" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#C81430">Up to 4.0× less</text>
+
+  <text x="48" y="152" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#24292F">FG Playing</text>
+  <text x="48" y="167" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">Active UI</text>
+  <rect x="148" y="136" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="136" width="92.3" height="10" rx="5" fill="url(#musikGrad)"/>
+  <text x="434" y="144.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#D11834">150.5 MB</text>
+  <rect x="148" y="150" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="150" width="178.2" height="10" rx="5" fill="#627EA8"/>
+  <text x="434" y="158.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">290.6 MB</text>
+  <rect x="148" y="164" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="164" width="261.7" height="10" rx="5" fill="#5E8A74"/>
+  <text x="434" y="172.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">426.7 MB</text>
+  <text x="48" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#24292F">BG Playing</text>
+  <text x="48" y="227" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">Screen off</text>
+  <rect x="148" y="196" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="196" width="56.2" height="10" rx="5" fill="url(#musikGrad)"/>
+  <text x="434" y="204.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#D11834">91.6 MB</text>
+  <rect x="148" y="210" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="210" width="111.9" height="10" rx="5" fill="#627EA8"/>
+  <text x="434" y="218.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">182.4 MB</text>
+  <rect x="148" y="224" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="224" width="210.1" height="10" rx="5" fill="#5E8A74"/>
+  <text x="434" y="232.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">342.5 MB</text>
+  <text x="48" y="272" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#24292F">Paused +70s</text>
+  <text x="48" y="287" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">Idle in BG</text>
+  <rect x="148" y="256" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="256" width="51.2" height="10" rx="5" fill="url(#musikGrad)"/>
+  <text x="434" y="264.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#D11834">83.4 MB</text>
+  <rect x="148" y="270" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="270" width="95.7" height="10" rx="5" fill="#627EA8"/>
+  <text x="434" y="278.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">156.0 MB</text>
+  <rect x="148" y="284" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="148" y="284" width="204.2" height="10" rx="5" fill="#5E8A74"/>
+  <text x="434" y="292.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">332.9 MB</text>
+
+  <!-- Card 2: CPU Consumption -->
+  <rect x="528" y="80" width="484" height="236" rx="12" fill="#F6F8FA" stroke="#D8DEE4" stroke-width="1"/>
+  <text x="548" y="109" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2328">Active Playback CPU (25s Window)</text>
+  <rect x="866" y="93" width="128" height="22" rx="11" fill="#FFEBEF" stroke="#F5B5C0" stroke-width="1"/>
+  <text x="930" y="108" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#C81430">−67.7% via FFmpeg</text>
+
+  <text x="548" y="152" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#24292F">FG Playing</text>
+  <text x="548" y="167" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">% of 1 core</text>
+  <rect x="648" y="136" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="648" y="136" width="58.4" height="10" rx="5" fill="url(#musikGrad)"/>
+  <text x="934" y="144.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#D11834">12.7%</text>
+  <rect x="648" y="150" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="648" y="150" width="168.4" height="10" rx="5" fill="#627EA8"/>
+  <text x="934" y="158.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">36.6%</text>
+  <rect x="648" y="164" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="648" y="164" width="259.9" height="10" rx="5" fill="#5E8A74"/>
+  <text x="934" y="172.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">56.5%</text>
+  <text x="548" y="214" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#24292F">BG Playing</text>
+  <text x="548" y="229" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">% of 1 core</text>
+  <rect x="648" y="198" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="648" y="198" width="45.1" height="10" rx="5" fill="url(#musikGrad)"/>
+  <text x="934" y="206.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#D11834">9.8%</text>
+  <rect x="648" y="212" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="648" y="212" width="52.0" height="10" rx="5" fill="#627EA8"/>
+  <text x="934" y="220.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">11.3%</text>
+  <rect x="648" y="226" width="276" height="10" rx="5" fill="#EAEEF2"/>
+  <rect x="648" y="226" width="55.7" height="10" rx="5" fill="#5E8A74"/>
+  <text x="934" y="234.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">12.1%</text>
+  <line x1="787.8" y1="195" x2="787.8" y2="211" stroke="#6E7781" stroke-width="1.5" stroke-dasharray="2.5,2"/>
+  <text x="793.8" y="206.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#57606A">pre-FFmpeg: 30.4%</text>
+  <rect x="548" y="258" width="444" height="40" rx="8" fill="#FFFFFF" stroke="#D8DEE4" stroke-width="1"/>
+  <text x="562" y="275" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#57606A">FULL SESSION CPU (batterystats · ~2m40s)</text>
+  <text x="562" y="291" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11"><tspan font-weight="700" fill="#D11834">Musik 10.9s</tspan><tspan fill="#57606A">  ·  Metrolist 36.8s (3.4×)  ·  Spotify 50.9s (4.7×)</tspan></text>
+
+
+  <!-- Card 3: Software Battery Overhead -->
+  <rect x="28" y="332" width="484" height="220" rx="12" fill="#F6F8FA" stroke="#D8DEE4" stroke-width="1"/>
+  <text x="48" y="361" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2328">App Software Power Overhead</text>
+  <text x="48" y="378" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">CPU + Wi-Fi + Video (excludes screen &amp; identical ~0.46 mAh DAC)</text>
+  <rect x="386" y="345" width="108" height="22" rx="11" fill="#FFEBEF" stroke="#F5B5C0" stroke-width="1"/>
+  <text x="440" y="360" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#C81430">Up to 7.3× less</text>
+
+  <text x="48" y="413" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#1F2328">Musik</text>
+  <rect x="122" y="400" width="258" height="18" rx="6" fill="#EAEEF2"/>
+  <rect x="122" y="400" width="33.7" height="18" rx="6" fill="url(#musikGrad)"/>
+  <text x="390" y="413" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#D11834">0.15 mAh</text>
+  <text x="48" y="449" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#57606A">Metrolist</text>
+  <rect x="122" y="436" width="258" height="18" rx="6" fill="#EAEEF2"/>
+  <rect x="122" y="436" width="135.5" height="18" rx="6" fill="#627EA8"/>
+  <text x="390" y="449" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">0.60 mAh (4.0×)</text>
+  <text x="48" y="485" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#57606A">Spotify</text>
+  <rect x="122" y="472" width="258" height="18" rx="6" fill="#EAEEF2"/>
+  <rect x="122" y="472" width="245.0" height="18" rx="6" fill="#5E8A74"/>
+  <text x="390" y="485" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">1.09 mAh (7.3×)</text>
+  <line x1="48" y1="510" x2="492" y2="510" stroke="#D8DEE4" stroke-width="1"/>
+  <text x="48" y="532" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">Total non-screen (incl. hardware DAC): <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-weight="700" fill="#D11834">0.615</tspan><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" fill="#57606A"> vs 1.063 vs 1.558 mAh</tspan></text>
+
+
+  <!-- Card 4: Cold Start & Background Lifecycle -->
+  <rect x="528" y="332" width="484" height="220" rx="12" fill="#F6F8FA" stroke="#D8DEE4" stroke-width="1"/>
+  <text x="548" y="361" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2328">Cold Start &amp; Background Discipline</text>
+  <rect x="886" y="345" width="108" height="22" rx="11" fill="#FFEBEF" stroke="#F5B5C0" stroke-width="1"/>
+  <text x="940" y="360" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#C81430">2.3× faster</text>
+
+  <text x="548" y="390" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#1F2328">Musik</text>
+  <rect x="622" y="380" width="264" height="13" rx="5" fill="#EAEEF2"/>
+  <rect x="622" y="380" width="110.9" height="13" rx="5" fill="url(#musikGrad)"/>
+  <text x="896" y="390.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#D11834">168 ms</text>
+  <text x="548" y="416" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#57606A">Metrolist</text>
+  <rect x="622" y="406" width="264" height="13" rx="5" fill="#EAEEF2"/>
+  <rect x="622" y="406" width="250.8" height="13" rx="5" fill="#627EA8"/>
+  <text x="896" y="416.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">380 ms (2.3×)</text>
+  <text x="548" y="442" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#57606A">Spotify</text>
+  <rect x="622" y="432" width="264" height="13" rx="5" fill="#EAEEF2"/>
+  <rect x="622" y="432" width="177.5" height="13" rx="5" fill="#5E8A74"/>
+  <text x="896" y="442.5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#57606A">269 ms (1.6×)</text>
+  <line x1="548" y1="464" x2="992" y2="464" stroke="#D8DEE4" stroke-width="1"/>
+  <text x="548" y="481" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#57606A">PAUSED +70s LIFECYCLE &amp; HIDDEN OVERHEAD</text>
+
+  <text x="548" y="498" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#1F2328">Musik</text>
+  <rect x="614" y="486.5" width="72" height="15" rx="4" fill="#DAFBE1" stroke="#82D196" stroke-width="1"/>
+  <text x="650" y="497" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9" font-weight="700" fill="#1A7F37">FGS OFF</text>
+  <text x="696" y="498" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#24292F">1 proc · 0 WebView · 0 sensors · 0 Wi-Fi locks</text>
+  <text x="548" y="518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#57606A">Metrolist</text>
+  <rect x="614" y="506.5" width="72" height="15" rx="4" fill="#FFF1E5" stroke="#F0B98C" stroke-width="1"/>
+  <text x="650" y="517" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9" font-weight="700" fill="#BC4C00">STUCK FGS</text>
+  <text x="696" y="518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">3 procs (+WebView) · 35.7s Full Wi-Fi Lock</text>
+  <text x="548" y="538" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#57606A">Spotify</text>
+  <rect x="614" y="526.5" width="72" height="15" rx="4" fill="#FFF1E5" stroke="#F0B98C" stroke-width="1"/>
+  <text x="650" y="537" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="9" font-weight="700" fill="#BC4C00">STUCK FGS</text>
+  <text x="696" y="538" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">2 procs (+WebView) · 2 sensors · 9.4s video ad</text>
+
+  <!-- Footer -->
+  <text x="520" y="572" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#57606A">Measured via /proc/&lt;pid&gt;/stat, dumpsys meminfo, dumpsys batterystats &amp; dumpsys activity · Full engineering report in BENCHMARK.md</text>
+</svg>
