@@ -1,7 +1,7 @@
 use futures_util::StreamExt;
 use glassmusic_core::AppUpdateInfo;
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::Path;
 use tokio::io::AsyncWriteExt;
 
 const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/oxiys/Musik/releases/latest";
@@ -156,8 +156,8 @@ where
             .await
             .map_err(|e| format!("Errore scrittura disco: {e}"))?;
         downloaded = downloaded.saturating_add(bytes.len() as u64);
-        if total > 0 {
-            let pct = ((downloaded.saturating_mul(100)) / total).min(100) as u8;
+        if let Some(raw_pct) = downloaded.saturating_mul(100).checked_div(total) {
+            let pct = raw_pct.min(100) as u8;
             if pct != last_pct {
                 last_pct = pct;
                 on_progress(pct);
@@ -174,7 +174,7 @@ where
 }
 
 #[cfg(windows)]
-fn spawn_windows_swap_script(stage_dir: &PathBuf, zip_path: &PathBuf) -> Result<(), String> {
+fn spawn_windows_swap_script(stage_dir: &Path, zip_path: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
 
     let current_exe =
@@ -239,7 +239,7 @@ try {{
 }
 
 #[cfg(not(windows))]
-fn spawn_windows_swap_script(_stage_dir: &PathBuf, _zip_path: &PathBuf) -> Result<(), String> {
+fn spawn_windows_swap_script(_stage_dir: &Path, _zip_path: &Path) -> Result<(), String> {
     Err(String::from(
         "Auto-aggiornamento supportato solo su Windows",
     ))
