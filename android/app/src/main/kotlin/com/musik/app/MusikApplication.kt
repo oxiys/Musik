@@ -67,6 +67,10 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     @Volatile
     var onShowBackgroundIslandIfPlaying: (() -> Unit)? = null
 
+    /** Called by `PlaybackManager` after prolonged background idle so the service exits cleanly. */
+    @Volatile
+    var onStopServiceForIdle: (() -> Boolean)? = null
+
     val repository: MusikRepository by lazy { MusikRepository() }
 
     val settingsStore: SettingsStore by lazy { SettingsStore(this) }
@@ -193,7 +197,11 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
         playbackManager.setUiVisible(foreground)
     }
 
-    fun trimMemoryNow() {
+    fun trimMemoryNow(cancelPendingBgTrim: Boolean = false) {
+        if (cancelPendingBgTrim) {
+            bgTrimJob?.cancel()
+            bgTrimJob = null
+        }
         SingletonImageLoader.get(this).memoryCache?.clear()
         ioScope.launch {
             MusikNative.trimMemoryIfReady()

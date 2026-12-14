@@ -1,8 +1,10 @@
 package com.musik.app.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -62,6 +66,7 @@ import com.musik.app.R
 import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.Track
 import com.musik.app.ui.MusikUiState
+import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.components.MediaCard
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
@@ -100,6 +105,7 @@ private fun ghostCompletionTransformation(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(
     ui: MusikUiState,
@@ -117,10 +123,12 @@ fun SearchScreen(
     onToggleLike: (Track) -> Unit,
     onToggleDownload: (Track) -> Unit = {},
     onRemoveRecent: (Track) -> Unit,
+    onTrackMore: (Track, TrackMenuContext) -> Unit = { _, _ -> },
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val keyboard = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
     var textFieldValue by remember { mutableStateOf(TextFieldValue(ui.searchQuery)) }
 
     LaunchedEffect(ui.searchQuery) {
@@ -363,6 +371,10 @@ fun SearchScreen(
                                 isDownloaded = track.id in downloadedIds,
                                 isDownloading = track.id in downloadingIds,
                                 onToggleDownload = { onToggleDownload(track) },
+                                onMore = {
+                                    keyboard?.hide()
+                                    onTrackMore(track, TrackMenuContext.RECENT)
+                                },
                                 modifier = Modifier
                                     .animateItem()
                                     .padding(horizontal = 8.dp),
@@ -505,10 +517,21 @@ fun SearchScreen(
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(MusikColors.SurfaceRaised)
                                             .border(1.dp, MusikColors.Stroke, RoundedCornerShape(16.dp))
-                                            .clickable {
-                                                keyboard?.hide()
-                                                onOpenItem(top)
-                                            }
+                                            .combinedClickable(
+                                                onClick = {
+                                                    keyboard?.hide()
+                                                    onOpenItem(top)
+                                                },
+                                                onLongClick = if (top is ShelfItemUi.TrackItem) {
+                                                    {
+                                                        keyboard?.hide()
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onTrackMore(top.track, TrackMenuContext.GENERAL)
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                            )
                                             .padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -536,6 +559,22 @@ fun SearchScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                        }
+                                        if (top is ShelfItemUi.TrackItem) {
+                                            IconButton(
+                                                onClick = {
+                                                    keyboard?.hide()
+                                                    onTrackMore(top.track, TrackMenuContext.GENERAL)
+                                                },
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = MusikIcons.MoreVert,
+                                                    contentDescription = stringResource(R.string.more_options),
+                                                    tint = MusikColors.Text2,
+                                                    modifier = Modifier.size(19.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -567,6 +606,10 @@ fun SearchScreen(
                                     isDownloaded = track.id in downloadedIds,
                                     isDownloading = track.id in downloadingIds,
                                     onToggleDownload = { onToggleDownload(track) },
+                                    onMore = {
+                                        keyboard?.hide()
+                                        onTrackMore(track, TrackMenuContext.GENERAL)
+                                    },
                                     modifier = Modifier.padding(horizontal = 8.dp),
                                 )
                             }

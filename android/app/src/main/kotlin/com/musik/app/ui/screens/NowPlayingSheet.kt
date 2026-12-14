@@ -227,6 +227,7 @@ fun NowPlayingSheet(
     onRetryLyrics: () -> Unit = {},
     onHandoffToPc: () -> Unit,
     onOpenArtist: (Track) -> Unit = {},
+    onOpenTrackMenu: (Track) -> Unit = {},
 ) {
     val track = playback.currentTrack ?: return
     val accent = MaterialTheme.colorScheme.primary
@@ -593,7 +594,7 @@ fun NowPlayingSheet(
                             val trackDownloading = track.id in downloadingIds
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.10f))
                                     .clickable { onToggleDownload(track) },
@@ -603,7 +604,7 @@ fun NowPlayingSheet(
                                     CircularProgressIndicator(
                                         color = Color.White,
                                         strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(17.dp),
                                     )
                                 } else {
                                     Icon(
@@ -612,16 +613,16 @@ fun NowPlayingSheet(
                                             if (trackDownloaded) R.string.downloaded else R.string.download,
                                         ),
                                         tint = if (trackDownloaded) MusikColors.Green else Color.White.copy(alpha = 0.86f),
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
 
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(7.dp))
 
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isLiked) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
@@ -637,11 +638,29 @@ fun NowPlayingSheet(
                                     contentDescription = stringResource(R.string.like),
                                     tint = if (isLiked) accent else Color.White.copy(alpha = 0.86f),
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(19.dp)
                                         .graphicsLayer {
                                             scaleX = likeScale
                                             scaleY = likeScale
                                         },
+                                )
+                            }
+
+                            Spacer(Modifier.width(7.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .clickable { onOpenTrackMenu(track) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = MusikIcons.MoreVert,
+                                    contentDescription = stringResource(R.string.more_options),
+                                    tint = Color.White.copy(alpha = 0.90f),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -815,6 +834,7 @@ fun NowPlayingSheet(
                                 isDownloaded = qTrack.id in downloadedIds,
                                 isDownloading = qTrack.id in downloadingIds,
                                 onToggleDownload = { onToggleDownload(qTrack) },
+                                onMore = { onOpenTrackMenu(qTrack) },
                             )
                         }
                     }

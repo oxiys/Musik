@@ -190,4 +190,32 @@
     <string name="invalid_qr_token">QR link missing valid token</string>
     <string name="pc_token_revoked">Token revoked by PC: scan the new QR code</string>
     <string name="offline_badge">Offline</string>
+
+    <!-- Track action sheet & multi-playlist picker -->
+    <string name="more_options">More options</string>
+    <string name="action_add_to_playlist">Playlist</string>
+    <string name="action_play_next">Play next</string>
+    <string name="action_add_to_queue">Add to queue</string>
+    <string name="action_start_radio">Start radio from song</string>
+    <string name="action_go_to_artist">Go to artist</string>
+    <string name="action_go_to_album">Go to album</string>
+    <string name="action_send_to_pc">Play on PC (%1$s)</string>
+    <string name="action_share">Share link</string>
+    <string name="action_remove_from_playlist">Remove from this playlist</string>
+    <string name="action_remove_from_recent">Remove from recent</string>
+    <string name="action_like">Like</string>
+    <string name="action_liked">Liked</string>
+    <string name="action_offline">Offline</string>
+    <string name="action_downloading">Saving…</string>
+    <string name="playlist_picker_title">Add to playlists</string>
+    <string name="playlist_picker_new">New playlist</string>
+    <string name="playlist_picker_empty">No playlists yet. Create your first one above.</string>
+    <string name="playlist_picker_save">Done</string>
+    <string name="playlist_picker_save_count">Save (%1$d)</string>
+    <string name="toast_playing_next">Playing next: %1$s</string>
+    <string name="toast_added_to_queue">Added to queue: %1$s</string>
+    <string name="toast_playlists_updated">Playlists updated</string>
+    <string name="toast_added_to_playlists">Added to %1$d playlist(s)</string>
+    <string name="toast_removed_from_playlists">Removed from %1$d playlist(s)</string>
+    <string name="toast_sent_to_pc">Sent to %1$s</string>
 </resources>

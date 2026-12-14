@@ -56,8 +56,10 @@ import com.musik.app.data.DownloadedTrack
 import com.musik.app.data.Track
 import com.musik.app.ui.DetailDestination
 import com.musik.app.ui.MusikUiState
+import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
+import com.musik.app.ui.components.PlaylistCoverArtwork
 import com.musik.app.ui.components.SwipeToDeleteTrackRow
 import com.musik.app.ui.components.TrackRowItem
 import com.musik.app.ui.theme.MusikColors
@@ -76,6 +78,7 @@ fun LibraryScreen(
     onDeletePlaylist: (Long) -> Unit,
     onRemoveRecent: (Track) -> Unit,
     onOpenDetail: (DetailDestination) -> Unit,
+    onTrackMore: (Track, TrackMenuContext) -> Unit = { _, _ -> },
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -263,6 +266,7 @@ fun LibraryScreen(
                         }
                     } else {
                         items(ui.localPlaylists, key = { it.id }) { pl ->
+                            val covers = ui.localPlaylistCovers[pl.id].orEmpty()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -271,9 +275,16 @@ fun LibraryScreen(
                                     .background(MusikColors.SurfaceRaised)
                                     .border(1.dp, MusikColors.Stroke, RoundedCornerShape(14.dp))
                                     .clickable { onOpenDetail(DetailDestination.LocalPlaylistDest(pl.id)) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                PlaylistCoverArtwork(
+                                    coverUrls = covers,
+                                    contentDescription = pl.name,
+                                    size = 52.dp,
+                                    cornerRadius = 10.dp,
+                                )
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = pl.name,
@@ -282,6 +293,7 @@ fun LibraryScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = stringResource(R.string.songs_count, pl.trackCount),
                                         style = MaterialTheme.typography.labelSmall,
@@ -326,6 +338,7 @@ fun LibraryScreen(
                                 isDownloaded = tr.id in downloadedIds,
                                 isDownloading = tr.id in downloadingIds,
                                 onToggleDownload = { onToggleDownload(tr) },
+                                onMore = { onTrackMore(tr, TrackMenuContext.GENERAL) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
@@ -357,6 +370,7 @@ fun LibraryScreen(
                                 isDownloaded = tr.id in downloadedIds,
                                 isDownloading = tr.id in downloadingIds,
                                 onToggleDownload = { onToggleDownload(tr) },
+                                onMore = { onTrackMore(tr, TrackMenuContext.GENERAL) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
@@ -383,6 +397,7 @@ fun LibraryScreen(
                                 isDownloaded = tr.id in downloadedIds,
                                 isDownloading = tr.id in downloadingIds,
                                 onToggleDownload = { onToggleDownload(tr) },
+                                onMore = { onTrackMore(tr, TrackMenuContext.RECENT) },
                                 modifier = Modifier
                                     .animateItem()
                                     .padding(horizontal = 8.dp),
@@ -416,6 +431,7 @@ fun LibraryScreen(
                                 isDownloaded = true,
                                 isDownloading = tr.id in downloadingIds,
                                 onToggleDownload = { onToggleDownload(tr) },
+                                onMore = { onTrackMore(tr, TrackMenuContext.GENERAL) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }

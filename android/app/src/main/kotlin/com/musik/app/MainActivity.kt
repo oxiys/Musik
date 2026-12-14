@@ -15,6 +15,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -46,10 +49,12 @@ import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.musik.app.ui.MusikViewModel
+import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.components.FloatingMiniPlayer
 import com.musik.app.ui.components.Mp3BottomNavBar
 import com.musik.app.ui.components.MusikIcons
 import com.musik.app.ui.components.NavTabItem
+import com.musik.app.ui.components.TrackActionSheet
 import com.musik.app.ui.screens.ConnectScreen
 import com.musik.app.ui.screens.DetailScreen
 import com.musik.app.ui.screens.HomeScreen
@@ -156,8 +161,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = ui.nowPlayingOpen || ui.connectOpen || ui.detail.destination != null) {
+            BackHandler(
+                enabled = ui.trackMenu.track != null || ui.nowPlayingOpen || ui.connectOpen || ui.detail.destination != null,
+            ) {
                 when {
+                    ui.trackMenu.track != null && ui.trackMenu.playlistMode -> vm.exitTrackPlaylistPicker()
+                    ui.trackMenu.track != null -> vm.closeTrackMenu()
                     ui.nowPlayingOpen -> vm.openNowPlaying(false)
                     ui.connectOpen -> vm.openConnect(false)
                     ui.detail.destination != null -> vm.closeDetail()
@@ -193,6 +202,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenItem = vm::openShelfItem,
                             onPlayTrack = { vm.playSingleWithRadio(it) },
+                            onTrackMore = { vm.openTrackMenu(it) },
                             onOpenArtist = vm::openTrackArtist,
                             onOpenConnect = { vm.openConnect(true) },
                             bottomPadding = contentBottomPad,
@@ -213,6 +223,7 @@ class MainActivity : ComponentActivity() {
                             onToggleLike = vm::toggleLike,
                             onToggleDownload = vm::toggleDownload,
                             onRemoveRecent = vm::removeRecentTrack,
+                            onTrackMore = { tr, ctx -> vm.openTrackMenu(tr, context = ctx) },
                             bottomPadding = contentBottomPad,
                         )
                         "library" -> LibraryScreen(
@@ -228,6 +239,7 @@ class MainActivity : ComponentActivity() {
                             onDeletePlaylist = vm::deletePlaylist,
                             onRemoveRecent = vm::removeRecentTrack,
                             onOpenDetail = vm::openDetail,
+                            onTrackMore = { tr, ctx -> vm.openTrackMenu(tr, context = ctx) },
                             bottomPadding = contentBottomPad,
                         )
                         "settings" -> SettingsScreen(
@@ -273,6 +285,9 @@ class MainActivity : ComponentActivity() {
                             onToggleSave = vm::toggleSaveCurrentCollection,
                             onOpenItem = vm::openShelfItem,
                             onRemoveLocalTrack = vm::removeTrackFromLocalPlaylist,
+                            onTrackMore = { tr, ctx, pos ->
+                                vm.openTrackMenu(tr, context = ctx, localPlaylistPos = pos)
+                            },
                             bottomPadding = contentBottomPad,
                         )
                     }
@@ -351,7 +366,57 @@ class MainActivity : ComponentActivity() {
                             onRetryLyrics = vm::retryLyrics,
                             onHandoffToPc = vm::handoffPhoneToPc,
                             onOpenArtist = vm::openTrackArtist,
+                            onOpenTrackMenu = { vm.openTrackMenu(it) },
                         )
+                    }
+
+                    // Track Context Menu & Multi-Playlist Picker (floats cleanly above everything)
+                    var lastTrackMenu by remember { mutableStateOf(ui.trackMenu) }
+                    if (ui.trackMenu.track != null) {
+                        lastTrackMenu = ui.trackMenu
+                    }
+                    AnimatedVisibility(
+                        visible = ui.trackMenu.track != null,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120)),
+                    ) {
+                        val activeMenu = if (ui.trackMenu.track != null) ui.trackMenu else lastTrackMenu
+                        val menuTrack = activeMenu.track
+                        if (menuTrack != null) {
+                            TrackActionSheet(
+                                menu = activeMenu,
+                                playlists = ui.localPlaylists,
+                                playlistCovers = ui.localPlaylistCovers,
+                                isLiked = menuTrack.id in ui.likedIds,
+                                isDownloaded = menuTrack.id in downloadedIds,
+                                isDownloading = menuTrack.id in downloadingIds,
+                                pcConnected = connectState.isConnected,
+                                pcDeviceName = connectState.remote.deviceName,
+                                onDismiss = vm::closeTrackMenu,
+                                onOpenPlaylistPicker = vm::enterTrackPlaylistPicker,
+                                onExitPlaylistPicker = vm::exitTrackPlaylistPicker,
+                                onTogglePlaylist = vm::togglePlaylistSelection,
+                                onCreatePlaylist = vm::createPlaylistAndSelect,
+                                onSavePlaylists = vm::saveTrackPlaylistSelections,
+                                onToggleLike = vm::toggleLike,
+                                onToggleDownload = vm::toggleDownload,
+                                onPlayNext = vm::enqueueNextTrack,
+                                onAddToQueue = vm::enqueueLastTrack,
+                                onStartRadio = { vm.playSingleWithRadio(it) },
+                                onOpenArtist = vm::openTrackArtist,
+                                onOpenAlbum = vm::openTrackAlbum,
+                                onSendToPc = vm::handoffSpecificTrackToPc,
+                                onRemoveContextual = {
+                                    when (activeMenu.context) {
+                                        TrackMenuContext.LOCAL_PLAYLIST ->
+                                            activeMenu.localPlaylistPos?.let(vm::removeTrackFromLocalPlaylist)
+                                        TrackMenuContext.RECENT ->
+                                            vm.removeRecentTrack(menuTrack)
+                                        TrackMenuContext.GENERAL -> Unit
+                                    }
+                                },
+                            )
+                        }
                     }
 
                     // Toast Snackbar (strictly bounded to 3 lines so errors never obscure the screen)

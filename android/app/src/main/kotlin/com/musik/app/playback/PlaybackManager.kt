@@ -2,7 +2,6 @@ package com.musik.app.playback
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -86,6 +85,7 @@ class PlaybackManager(
     private var pollJob: Job? = null
     private var bgHistoryJob: Job? = null
     private var bgChunkWarmJob: Job? = null
+    private var bgIdleDetachJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var pendingAuxTrack: Pair<Track, Boolean>? = null
     private var warmedChunkTrackId: String? = null
@@ -112,6 +112,7 @@ class PlaybackManager(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
             if (isPlaying) {
+                cancelBackgroundIdleDetach()
                 if (uiVisible) {
                     cancelBackgroundTimers()
                     startPositionPolling()
@@ -122,6 +123,9 @@ class PlaybackManager(
             } else {
                 stopPositionPolling()
                 cancelBackgroundTimers()
+                if (!uiVisible && controller?.playWhenReady != true && playJob?.isActive != true) {
+                    scheduleBackgroundIdleDetach()
+                }
             }
         }
 
@@ -143,8 +147,13 @@ class PlaybackManager(
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!playWhenReady) {
+            if (playWhenReady) {
+                cancelBackgroundIdleDetach()
+            } else {
                 _state.update { it.copy(isLoading = false) }
+                if (!uiVisible && controller?.isPlaying != true && playJob?.isActive != true) {
+                    scheduleBackgroundIdleDetach()
+                }
             }
         }
 
@@ -174,15 +183,22 @@ class PlaybackManager(
                         error = context.getString(R.string.playback_error, msg),
                     )
                 }
+                if (!uiVisible) {
+                    scheduleBackgroundIdleDetach()
+                }
             }
         }
     }
 
     fun setUiVisible(visible: Boolean) {
         uiVisible = visible
-        val mc = controller
         if (visible) {
+            cancelBackgroundIdleDetach()
             cancelBackgroundTimers()
+            // Re-attach MediaController immediately on foreground resume so ExoPlayer is already
+            // hot before the user taps any track (0 ms added latency for cached/streamed songs).
+            attach()
+            val mc = controller
             if (mc != null) {
                 val pos = mc.currentPosition.coerceAtLeast(0L)
                 val dur = mc.duration.takeIf { it > 0L } ?: _state.value.durMs
@@ -210,18 +226,23 @@ class PlaybackManager(
             }
         } else {
             stopPositionPolling()
-            if (mc?.isPlaying == true) {
-                scheduleBackgroundTimers()
+            val mc = controller
+            if (mc?.isPlaying == true || mc?.playWhenReady == true || playJob?.isActive == true) {
+                cancelBackgroundIdleDetach()
+                if (mc?.isPlaying == true) {
+                    scheduleBackgroundTimers()
+                }
+            } else {
+                scheduleBackgroundIdleDetach()
             }
         }
     }
 
     fun attach() {
         if (controllerFuture != null) return
-        // Ensure `startRequested = true` so Android ALWAYS delivers `onTaskRemoved()` on Recents swipe
-        runCatching {
-            context.startService(Intent(context, MusikPlaybackService::class.java))
-        }
+        // Bind-only via SessionToken (no raw startService() here!): Media3 automatically promotes
+        // to a started foreground service when playback begins, and releasing the controller on
+        // idle lets Android immediately demote Musik to CACHED / App Freezer.
         val token = SessionToken(context, ComponentName(context, MusikPlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         controllerFuture = future
@@ -329,11 +350,26 @@ class PlaybackManager(
     }
 
     fun enqueueNext(track: Track) {
-        _state.update { st ->
-            if (st.queue.isEmpty()) return@update st
-            val insertAt = (st.currentIndex + 1).coerceIn(0, st.queue.size)
-            val updated = st.queue.toMutableList().apply { add(insertAt, track) }
-            st.copy(queue = updated)
+        val st = _state.value
+        if (st.queue.isEmpty()) {
+            playTracks(listOf(track), startIndex = 0)
+            return
+        }
+        _state.update { cur ->
+            val insertAt = (cur.currentIndex + 1).coerceIn(0, cur.queue.size)
+            val updated = cur.queue.toMutableList().apply { add(insertAt, track) }
+            cur.copy(queue = updated)
+        }
+    }
+
+    fun enqueueLast(track: Track) {
+        val st = _state.value
+        if (st.queue.isEmpty()) {
+            playTracks(listOf(track), startIndex = 0)
+            return
+        }
+        _state.update { cur ->
+            cur.copy(queue = cur.queue + track)
         }
     }
 
@@ -348,7 +384,12 @@ class PlaybackManager(
 
     fun togglePlayPause() {
         val mc = controller ?: run {
-            attach()
+            val cur = _state.value.currentTrack
+            if (cur != null) {
+                playTrackInternal(cur, startPosMs = _positionMs.value)
+            } else {
+                attach()
+            }
             return
         }
         if (mc.isPlaying) {
@@ -369,6 +410,7 @@ class PlaybackManager(
     /** Called when the user swipes Musik away from Recents: stops all coroutines & resets state. */
     fun shutdownForTaskRemoval() {
         uiVisible = false
+        cancelBackgroundIdleDetach()
         stopPositionPolling()
         cancelBackgroundTimers()
         playJob?.cancel()
@@ -478,6 +520,9 @@ class PlaybackManager(
             }
             else -> {
                 _state.update { it.copy(isPlaying = false, isLoading = false) }
+                if (!uiVisible) {
+                    scheduleBackgroundIdleDetach()
+                }
             }
         }
     }
@@ -488,6 +533,7 @@ class PlaybackManager(
         bypassCache: Boolean = false,
         fetchRadio: Boolean = false,
     ) {
+        cancelBackgroundIdleDetach()
         attach()
         val isTrackSwap = _state.value.currentTrack?.id != track.id
         playJob?.cancel()
@@ -597,6 +643,9 @@ class PlaybackManager(
                         isPlaying = false,
                         error = formatConciseStreamError(err.message),
                     )
+                }
+                if (!uiVisible) {
+                    scheduleBackgroundIdleDetach()
                 }
             }
         }
@@ -833,6 +882,48 @@ class PlaybackManager(
         bgChunkWarmJob = null
     }
 
+    /**
+     * Releases `MediaController` and stops `MusikPlaybackService` when Musik sits idle/paused
+     * in the background so Android immediately moves the process to `CACHED` and freezes it.
+     * Never fires while UI is visible, playing, buffering, or transitioning tracks (0 ms latency).
+     */
+    private fun scheduleBackgroundIdleDetach() {
+        if (uiVisible) return
+        val mc = controller
+        if (mc?.isPlaying == true || mc?.playWhenReady == true || playJob?.isActive == true) return
+        if (controllerFuture == null && controller == null) return
+        if (bgIdleDetachJob?.isActive == true) return
+        val delayMs = if (_state.value.currentTrack == null) IDLE_DETACH_NO_TRACK_MS else IDLE_DETACH_PAUSED_MS
+        bgIdleDetachJob = scope.launch {
+            delay(delayMs)
+            detachForBackgroundIdle()
+        }
+    }
+
+    private fun cancelBackgroundIdleDetach() {
+        bgIdleDetachJob?.cancel()
+        bgIdleDetachJob = null
+    }
+
+    private fun detachForBackgroundIdle() {
+        bgIdleDetachJob = null
+        if (uiVisible) return
+        val mc = controller
+        if (mc?.isPlaying == true || mc?.playWhenReady == true || playJob?.isActive == true) return
+        val stopped = app?.onStopServiceForIdle?.invoke() ?: true
+        if (!stopped) return
+        app?.trimMemoryNow(cancelPendingBgTrim = true)
+        cancelBackgroundTimers()
+        stopPositionPolling()
+        mc?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        controller = null
+        pendingPlayback = null
+        _state.update { it.copy(isPlaying = false, isLoading = false) }
+        Log.i(TAG, "Detached idle MediaController & stopped service; process ready for Android App Freezer")
+    }
+
     private fun logPlayHistory(track: Track, listenedS: Int) {
         if (loggedHistoryTrackId == track.id) return
         loggedHistoryTrackId = track.id
@@ -871,5 +962,7 @@ class PlaybackManager(
     companion object {
         private const val TAG = "MusikPlayback"
         private const val HISTORY_MIN_MS = 5_000L
+        private const val IDLE_DETACH_NO_TRACK_MS = 5_000L
+        private const val IDLE_DETACH_PAUSED_MS = 60_000L
     }
 }

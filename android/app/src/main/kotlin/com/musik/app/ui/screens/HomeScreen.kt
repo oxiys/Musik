@@ -1,9 +1,11 @@
 package com.musik.app.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +66,7 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onOpenItem: (ShelfItemUi) -> Unit,
     onPlayTrack: (Track) -> Unit,
+    onTrackMore: (Track) -> Unit = {},
     onOpenArtist: (Track) -> Unit,
     onOpenConnect: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
@@ -200,6 +205,7 @@ fun HomeScreen(
                                                     isPlaying = track.id == currentTrackId,
                                                     accent = accent,
                                                     onClick = { onPlayTrack(track) },
+                                                    onLongClick = { onTrackMore(track) },
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
@@ -244,6 +250,7 @@ fun HomeScreen(
                                         MediaCard(
                                             item = ShelfItemUi.TrackItem(tr),
                                             onClick = { onPlayTrack(tr) },
+                                            onLongClick = { onTrackMore(tr) },
                                         )
                                     }
                                 }
@@ -300,6 +307,7 @@ fun HomeScreen(
                                         MediaCard(
                                             item = ShelfItemUi.TrackItem(tr),
                                             onClick = { onPlayTrack(tr) },
+                                            onLongClick = { onTrackMore(tr) },
                                         )
                                     }
                                 }
@@ -324,7 +332,15 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 items(shelf.items, key = { "${it.id}-${it.title}" }) { item ->
-                                    MediaCard(item = item, onClick = { onOpenItem(item) })
+                                    MediaCard(
+                                        item = item,
+                                        onClick = { onOpenItem(item) },
+                                        onLongClick = if (item is ShelfItemUi.TrackItem) {
+                                            { onTrackMore(item.track) }
+                                        } else {
+                                            null
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -335,22 +351,31 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickPickTile(
     track: Track,
     isPlaying: Boolean,
     accent: Color,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .height(54.dp)
             .clip(shape)
             .background(if (isPlaying) accent.copy(alpha = 0.16f) else MusikColors.Surface1)
             .border(1.dp, if (isPlaying) accent.copy(alpha = 0.45f) else MusikColors.Stroke, shape)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
             .padding(end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

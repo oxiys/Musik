@@ -190,4 +190,32 @@
     <string name="invalid_qr_token">Link QR senza token valido</string>
     <string name="pc_token_revoked">Token revocato dal PC: scansiona il nuovo QR</string>
     <string name="offline_badge">Offline</string>
+
+    <!-- Menu azioni brano e selettore multi-playlist -->
+    <string name="more_options">Altre opzioni</string>
+    <string name="action_add_to_playlist">Playlist</string>
+    <string name="action_play_next">Dopo</string>
+    <string name="action_add_to_queue">Aggiungi in fondo alla coda</string>
+    <string name="action_start_radio">Avvia radio da questo brano</string>
+    <string name="action_go_to_artist">Vai all\'artista</string>
+    <string name="action_go_to_album">Vai all\'album</string>
+    <string name="action_send_to_pc">Invia al PC (%1$s)</string>
+    <string name="action_share">Condividi link</string>
+    <string name="action_remove_from_playlist">Rimuovi da questa playlist</string>
+    <string name="action_remove_from_recent">Rimuovi dai recenti</string>
+    <string name="action_like">Mi piace</string>
+    <string name="action_liked">Piaciuto</string>
+    <string name="action_offline">Offline</string>
+    <string name="action_downloading">Salvo…</string>
+    <string name="playlist_picker_title">Aggiungi alle playlist</string>
+    <string name="playlist_picker_new">Nuova playlist</string>
+    <string name="playlist_picker_empty">Nessuna playlist ancora. Creane una nuova qui sopra.</string>
+    <string name="playlist_picker_save">Fatto</string>
+    <string name="playlist_picker_save_count">Salva (%1$d)</string>
+    <string name="toast_playing_next">Prossimo in coda: %1$s</string>
+    <string name="toast_added_to_queue">Aggiunto in coda: %1$s</string>
+    <string name="toast_playlists_updated">Playlist aggiornate</string>
+    <string name="toast_added_to_playlists">Aggiunto a %1$d playlist</string>
+    <string name="toast_removed_from_playlists">Rimosso da %1$d playlist</string>
+    <string name="toast_sent_to_pc">Inviato a %1$s</string>
 </resources>

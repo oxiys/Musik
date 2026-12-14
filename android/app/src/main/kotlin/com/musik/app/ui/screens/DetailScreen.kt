@@ -43,6 +43,7 @@ import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.Track
 import com.musik.app.data.resizeGoogleThumb
 import com.musik.app.ui.DetailUiState
+import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.components.MediaCard
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
@@ -64,6 +65,7 @@ fun DetailScreen(
     onToggleSave: () -> Unit,
     onOpenItem: (ShelfItemUi) -> Unit,
     onRemoveLocalTrack: (Int) -> Unit,
+    onTrackMore: (Track, TrackMenuContext, Int?) -> Unit = { _, _, _ -> },
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -139,6 +141,7 @@ fun DetailScreen(
                     onToggleLike = onToggleLike,
                     onToggleDownload = onToggleDownload,
                     onRemoveTrack = null,
+                    onTrackMore = { tr, _ -> onTrackMore(tr, TrackMenuContext.GENERAL, null) },
                     bottomPadding = bottomPadding,
                 )
             }
@@ -157,6 +160,7 @@ fun DetailScreen(
                     onToggleLike = onToggleLike,
                     onToggleDownload = onToggleDownload,
                     onRemoveTrack = null,
+                    onTrackMore = { tr, _ -> onTrackMore(tr, TrackMenuContext.GENERAL, null) },
                     bottomPadding = bottomPadding,
                 )
             }
@@ -175,6 +179,7 @@ fun DetailScreen(
                     onToggleLike = onToggleLike,
                     onToggleDownload = onToggleDownload,
                     onRemoveTrack = onRemoveLocalTrack,
+                    onTrackMore = { tr, idx -> onTrackMore(tr, TrackMenuContext.LOCAL_PLAYLIST, idx) },
                     bottomPadding = bottomPadding,
                 )
             }
@@ -233,6 +238,7 @@ fun DetailScreen(
                                 isDownloaded = tr.id in downloadedIds,
                                 isDownloading = tr.id in downloadingIds,
                                 onToggleDownload = { onToggleDownload(tr) },
+                                onMore = { onTrackMore(tr, TrackMenuContext.GENERAL, null) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
@@ -272,6 +278,7 @@ private fun CollectionTracksBody(
     onToggleLike: (Track) -> Unit,
     onToggleDownload: (Track) -> Unit = {},
     onRemoveTrack: ((Int) -> Unit)? = null,
+    onTrackMore: (Track, Int) -> Unit = { _, _ -> },
     bottomPadding: Dp,
 ) {
     val occurrenceKeys = remember(tracks) {
@@ -335,6 +342,7 @@ private fun CollectionTracksBody(
                         isDownloaded = tr.id in downloadedIds,
                         isDownloading = tr.id in downloadingIds,
                         onToggleDownload = { onToggleDownload(tr) },
+                        onMore = { onTrackMore(tr, idx) },
                         modifier = Modifier
                             .animateItem()
                             .padding(horizontal = 8.dp),
@@ -349,6 +357,7 @@ private fun CollectionTracksBody(
                         isDownloaded = tr.id in downloadedIds,
                         isDownloading = tr.id in downloadingIds,
                         onToggleDownload = { onToggleDownload(tr) },
+                        onMore = { onTrackMore(tr, idx) },
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }

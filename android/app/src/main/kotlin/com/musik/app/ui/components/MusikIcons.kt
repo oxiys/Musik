@@ -327,4 +327,73 @@ object MusikIcons {
             verticalLineTo(18.5f); horizontalLineTo(3.5f); close()
         }
     }
+
+    val MoreVert: ImageVector by lazy {
+        fillIcon("MoreVert") {
+            moveTo(12f, 5.2f); arcTo(1.65f, 1.65f, 0f, true, false, 12f, 8.5f); arcTo(1.65f, 1.65f, 0f, true, false, 12f, 5.2f); close()
+            moveTo(12f, 10.35f); arcTo(1.65f, 1.65f, 0f, true, false, 12f, 13.65f); arcTo(1.65f, 1.65f, 0f, true, false, 12f, 10.35f); close()
+            moveTo(12f, 15.5f); arcTo(1.65f, 1.65f, 0f, true, false, 12f, 18.8f); arcTo(1.65f, 1.65f, 0f, true, false, 12f, 15.5f); close()
+        }
+    }
+
+    val PlaylistAdd: ImageVector by lazy {
+        strokeIcon("PlaylistAdd") {
+            moveTo(4f, 6.5f); horizontalLineTo(15.5f)
+            moveTo(4f, 11.5f); horizontalLineTo(15.5f)
+            moveTo(4f, 16.5f); horizontalLineTo(11f)
+            moveTo(17.5f, 13f); verticalLineTo(20f)
+            moveTo(14f, 16.5f); horizontalLineTo(21f)
+        }
+    }
+
+    val PlayNext: ImageVector by lazy {
+        strokeIcon("PlayNext") {
+            moveTo(4f, 6f); lineTo(10.5f, 9.5f); lineTo(4f, 13f); close()
+            moveTo(14f, 7.5f); horizontalLineTo(20f)
+            moveTo(14f, 12f); horizontalLineTo(20f)
+            moveTo(4f, 17f); horizontalLineTo(20f)
+        }
+    }
+
+    val QueueAdd: ImageVector by lazy {
+        strokeIcon("QueueAdd") {
+            moveTo(4f, 6.5f); horizontalLineTo(19f)
+            moveTo(4f, 11.5f); horizontalLineTo(15f)
+            moveTo(4f, 16.5f); horizontalLineTo(11.5f)
+            moveTo(17.5f, 13.5f); verticalLineTo(19.5f)
+            moveTo(14.5f, 16.5f); horizontalLineTo(20.5f)
+        }
+    }
+
+    val Artist: ImageVector by lazy {
+        strokeIcon("Artist") {
+            moveTo(12f, 5f)
+            arcTo(3.5f, 3.5f, 0f, true, false, 12f, 12f)
+            arcTo(3.5f, 3.5f, 0f, true, false, 12f, 5f)
+            moveTo(5.5f, 19.5f)
+            curveTo(5.5f, 16.2f, 8.4f, 14.5f, 12f, 14.5f)
+            curveTo(15.6f, 14.5f, 18.5f, 16.2f, 18.5f, 19.5f)
+        }
+    }
+
+    val Album: ImageVector by lazy {
+        strokeIcon("Album") {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, true, false, 12f, 20.5f)
+            arcTo(8.5f, 8.5f, 0f, true, false, 12f, 3.5f)
+            moveTo(12f, 9.5f)
+            arcTo(2.5f, 2.5f, 0f, true, false, 12f, 14.5f)
+            arcTo(2.5f, 2.5f, 0f, true, false, 12f, 9.5f)
+        }
+    }
+
+    val Share: ImageVector by lazy {
+        strokeIcon("Share") {
+            moveTo(17.5f, 4f); arcTo(2.3f, 2.3f, 0f, true, false, 17.5f, 8.6f); arcTo(2.3f, 2.3f, 0f, true, false, 17.5f, 4f)
+            moveTo(6.5f, 9.7f); arcTo(2.3f, 2.3f, 0f, true, false, 6.5f, 14.3f); arcTo(2.3f, 2.3f, 0f, true, false, 6.5f, 9.7f)
+            moveTo(17.5f, 15.4f); arcTo(2.3f, 2.3f, 0f, true, false, 17.5f, 20f); arcTo(2.3f, 2.3f, 0f, true, false, 17.5f, 15.4f)
+            moveTo(8.6f, 10.9f); lineTo(15.4f, 7.4f)
+            moveTo(8.6f, 13.1f); lineTo(15.4f, 16.6f)
+        }
+    }
 }

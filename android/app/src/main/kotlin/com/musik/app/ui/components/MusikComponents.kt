@@ -14,11 +14,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -141,18 +143,110 @@ fun MusikArtwork(
     }
 }
 
+/**
+ * Compact low-RAM playlist cover: renders a crisp 2x2 mosaic when 4+ distinct covers exist,
+ * a single rounded artwork for 1–3 tracks, or a clean minimalist placeholder when empty.
+ */
+@Composable
+fun PlaylistCoverArtwork(
+    coverUrls: List<String>,
+    contentDescription: String?,
+    size: Dp,
+    cornerRadius: Dp = 10.dp,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    when {
+        coverUrls.size >= 4 -> {
+            val ctx = LocalContext.current
+            Column(
+                modifier = modifier
+                    .size(size)
+                    .clip(shape)
+                    .background(MusikColors.SurfaceRaised)
+                    .border(1.dp, MusikColors.Stroke, shape),
+            ) {
+                for (row in 0..1) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        for (col in 0..1) {
+                            val url = coverUrls[row * 2 + col]
+                            val req = remember(url) {
+                                ImageRequest.Builder(ctx)
+                                    .data(url)
+                                    .size(96)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = req,
+                                contentDescription = if (row == 0 && col == 0) contentDescription else null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(size / 2),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        coverUrls.isNotEmpty() -> {
+            MusikArtwork(
+                url = coverUrls.first(),
+                contentDescription = contentDescription,
+                decodePx = 112,
+                shape = shape,
+                modifier = modifier.size(size),
+            )
+        }
+        else -> {
+            Box(
+                modifier = modifier
+                    .size(size)
+                    .clip(shape)
+                    .background(MusikColors.Surface1)
+                    .border(1.dp, MusikColors.Stroke, shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MusikIcons.Library,
+                    contentDescription = contentDescription,
+                    tint = MusikColors.Text3,
+                    modifier = Modifier.size(size * 0.40f),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaCard(
     item: ShelfItemUi,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val shape = if (item.isArtist) CircleShape else RoundedCornerShape(14.dp)
+    val haptic = LocalHapticFeedback.current
     Column(
         modifier = modifier
             .width(142.dp)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else {
+                    null
+                },
+            )
             .padding(4.dp),
     ) {
         MusikArtwork(
@@ -188,6 +282,7 @@ fun artistLabel(track: Track): String {
     return if (joined.isBlank()) stringResource(R.string.unknown_artist) else joined
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRowItem(
     track: Track,
@@ -199,9 +294,11 @@ fun TrackRowItem(
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
     onToggleDownload: (() -> Unit)? = null,
+    onMore: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val haptic = LocalHapticFeedback.current
     val bg by animateColorAsState(
         targetValue = if (isPlaying) accent.copy(alpha = 0.16f) else Color.Transparent,
         animationSpec = tween(200),
@@ -212,8 +309,18 @@ fun TrackRowItem(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .clickable(onClick = onPlay)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = if (onMore != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onMore()
+                    }
+                } else {
+                    null
+                },
+            )
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MusikArtwork(
@@ -243,43 +350,68 @@ fun TrackRowItem(
                     append(formatDurationSec(track.durationS))
                 }
             }
-            Text(
-                text = sub,
-                style = MaterialTheme.typography.labelSmall,
-                color = MusikColors.Text2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (onToggleDownload != null) {
-            IconButton(onClick = onToggleDownload, modifier = Modifier.size(34.dp)) {
-                if (isDownloading) {
-                    CircularProgressIndicator(
-                        color = accent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp),
-                    )
-                } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (isDownloaded && !isDownloading) {
                     Icon(
-                        imageVector = if (isDownloaded) MusikIcons.Check else MusikIcons.Download,
-                        contentDescription = stringResource(
-                            if (isDownloaded) R.string.downloaded else R.string.download,
-                        ),
-                        tint = if (isDownloaded) MusikColors.Green else MusikColors.Text3,
-                        modifier = Modifier.size(18.dp),
+                        imageVector = MusikIcons.Check,
+                        contentDescription = stringResource(R.string.downloaded),
+                        tint = MusikColors.Green,
+                        modifier = Modifier.size(12.dp),
                     )
                 }
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MusikColors.Text2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        IconButton(onClick = onToggleLike, modifier = Modifier.size(38.dp)) {
+        if (isDownloading) {
+            Box(
+                modifier = Modifier.size(32.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    color = accent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        } else if (onMore == null && onToggleDownload != null) {
+            IconButton(onClick = onToggleDownload, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = if (isDownloaded) MusikIcons.Check else MusikIcons.Download,
+                    contentDescription = stringResource(
+                        if (isDownloaded) R.string.downloaded else R.string.download,
+                    ),
+                    tint = if (isDownloaded) MusikColors.Green else MusikColors.Text3,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = if (isLiked) MusikIcons.HeartFilled else MusikIcons.HeartOutline,
                 contentDescription = stringResource(R.string.like),
                 tint = if (isLiked) accent else MusikColors.Text2,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(18.5.dp),
             )
         }
-        if (onRadio != null) {
+        if (onMore != null) {
+            IconButton(onClick = onMore, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = MusikIcons.MoreVert,
+                    contentDescription = stringResource(R.string.more_options),
+                    tint = MusikColors.Text2,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else if (onRadio != null) {
             IconButton(onClick = onRadio, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = MusikIcons.Radio,
@@ -308,6 +440,7 @@ fun SwipeToDeleteTrackRow(
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
     onToggleDownload: (() -> Unit)? = null,
+    onMore: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var collapsing by remember(track.id) { mutableStateOf(false) }
@@ -387,6 +520,7 @@ fun SwipeToDeleteTrackRow(
                     isDownloaded = isDownloaded,
                     isDownloading = isDownloading,
                     onToggleDownload = onToggleDownload,
+                    onMore = onMore,
                 )
             }
         }

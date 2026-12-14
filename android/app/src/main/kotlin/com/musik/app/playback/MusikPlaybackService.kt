@@ -91,6 +91,7 @@ class MusikPlaybackService : MediaSessionService() {
                 maybeShowBackgroundIsland(item, app)
             }
         }
+        app.onStopServiceForIdle = { stopForBackgroundIdle() }
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -114,7 +115,7 @@ class MusikPlaybackService : MediaSessionService() {
             .build()
 
         val upstreamFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
-            .setUserAgent("Musik/0.1.8 (Android)")
+            .setUserAgent("Musik/0.1.9 (Android)")
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(app.audioDiskCache)
@@ -240,6 +241,7 @@ class MusikPlaybackService : MediaSessionService() {
 
         val app = applicationContext as? MusikApplication
         app?.onShowBackgroundIslandIfPlaying = null
+        app?.onStopServiceForIdle = null
         app?.setAppForeground(false)
         app?.onDismissBackgroundIsland = null
 
@@ -301,11 +303,36 @@ class MusikPlaybackService : MediaSessionService() {
         )
     }
 
+    /**
+     * Cleanly stops this service when Musik has been paused/idle in the background so Android can
+     * immediately demote the app process to CACHED and freeze it (0 background hours overnight).
+     * Unlike `onTaskRemoved()`, the process stays warm in memory and seamlessly rebinds on resume.
+     */
+    private fun stopForBackgroundIdle(): Boolean {
+        if (isShuttingDown || isActivelyPlaying()) return false
+        Log.i(TAG, "Background idle timeout: stopping MusikPlaybackService so Android can freeze process")
+        islandOverlay?.dismissImmediate()
+        abandonAudioFocus()
+        exoPlayer?.let { exo ->
+            runCatching {
+                exo.playWhenReady = false
+                exo.pause()
+                exo.stop()
+                exo.clearMediaItems()
+            }
+        }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { NotificationManagerCompat.from(this).cancelAll() }
+        stopSelf()
+        return true
+    }
+
     override fun onDestroy() {
         isShuttingDown = true
         val app = applicationContext as? MusikApplication
         app?.onDismissBackgroundIsland = null
         app?.onShowBackgroundIslandIfPlaying = null
+        app?.onStopServiceForIdle = null
         islandOverlay?.dismissImmediate()
         islandOverlay = null
         abandonAudioFocus()

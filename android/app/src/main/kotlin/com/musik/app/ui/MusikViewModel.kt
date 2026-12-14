@@ -68,6 +68,24 @@ data class HomeArtistPill(
     val seedTrack: Track,
 )
 
+enum class TrackMenuContext {
+    GENERAL,
+    LOCAL_PLAYLIST,
+    RECENT,
+}
+
+data class TrackMenuState(
+    val track: Track? = null,
+    val context: TrackMenuContext = TrackMenuContext.GENERAL,
+    val localPlaylistPos: Int? = null,
+    val playlistMode: Boolean = false,
+    val membershipLoading: Boolean = false,
+    val savingPlaylists: Boolean = false,
+    val initialPlaylistIds: Set<Long> = emptySet(),
+    val selectedPlaylistIds: Set<Long> = emptySet(),
+    val playlistThumbs: Map<Long, String> = emptyMap(),
+)
+
 data class MusikUiState(
     val activeTab: String = "home",
     val engineReady: Boolean = false,
@@ -107,6 +125,7 @@ data class MusikUiState(
     val recentTracks: List<Track> = emptyList(),
     val mostPlayedTracks: List<Track> = emptyList(),
     val localPlaylists: List<LocalPlaylist> = emptyList(),
+    val localPlaylistCovers: Map<Long, List<String>> = emptyMap(),
     val savedCollections: List<SavedCollection> = emptyList(),
 
     // Detail overlay
@@ -114,6 +133,9 @@ data class MusikUiState(
 
     // Library Import progress
     val importProgress: ImportProgressUi = ImportProgressUi(),
+
+    // Track context menu & multi-select playlist picker
+    val trackMenu: TrackMenuState = TrackMenuState(),
 )
 
 class MusikViewModel(application: Application) : AndroidViewModel(application) {
@@ -135,6 +157,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     private var liveSearchJob: Job? = null
     private var activeSearchJob: Job? = null
     private var forYouJob: Job? = null
+    private var playlistMembershipJob: Job? = null
     private var lastForYouSeedId: String? = null
     private var lastForYouAtMs: Long = 0L
     private var forYouSeedCycle: Int = 0
@@ -537,7 +560,21 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update { it.copy(mostPlayedTracks = tracks) }
             }
             repo.localPlaylists().onSuccess { pls ->
-                _ui.update { it.copy(localPlaylists = pls) }
+                val covers = withContext(Dispatchers.IO) {
+                    buildMap<Long, List<String>> {
+                        for (pl in pls) {
+                            if (pl.trackCount <= 0) continue
+                            val tracks = repo.localPlaylistTracks(pl.id).getOrNull()?.tracks.orEmpty()
+                            val urls = tracks
+                                .map { it.sizedThumb(112) }
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .take(4)
+                            if (urls.isNotEmpty()) put(pl.id, urls)
+                        }
+                    }
+                }
+                _ui.update { it.copy(localPlaylists = pls, localPlaylistCovers = covers) }
             }
             repo.savedCollections().onSuccess { cols ->
                 _ui.update { it.copy(savedCollections = cols) }
@@ -685,6 +722,206 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
                 refreshLibrary()
             }
         }
+    }
+
+    // ---- Track Action Sheet & Multi-Playlist Picker ----
+
+    fun openTrackMenu(
+        track: Track,
+        context: TrackMenuContext = TrackMenuContext.GENERAL,
+        localPlaylistPos: Int? = null,
+        startInPlaylistPicker: Boolean = false,
+    ) {
+        playlistMembershipJob?.cancel()
+        _ui.update {
+            it.copy(
+                trackMenu = TrackMenuState(
+                    track = track,
+                    context = context,
+                    localPlaylistPos = localPlaylistPos,
+                    playlistMode = startInPlaylistPicker,
+                ),
+            )
+        }
+        if (startInPlaylistPicker) {
+            enterTrackPlaylistPicker()
+        }
+    }
+
+    fun closeTrackMenu() {
+        playlistMembershipJob?.cancel()
+        _ui.update { it.copy(trackMenu = TrackMenuState()) }
+    }
+
+    fun enterTrackPlaylistPicker() {
+        val target = _ui.value.trackMenu.track ?: return
+        playlistMembershipJob?.cancel()
+        _ui.update {
+            it.copy(
+                trackMenu = it.trackMenu.copy(
+                    playlistMode = true,
+                    membershipLoading = true,
+                ),
+            )
+        }
+        playlistMembershipJob = viewModelScope.launch {
+            val (playlists, memberIds, thumbs) = withContext(Dispatchers.IO) {
+                val pls = repo.localPlaylists().getOrNull() ?: _ui.value.localPlaylists
+                val members = mutableSetOf<Long>()
+                val coverMap = mutableMapOf<Long, String>()
+                for (pl in pls) {
+                    val res = repo.localPlaylistTracks(pl.id).getOrNull() ?: continue
+                    res.tracks.firstOrNull()?.sizedThumb(112)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { coverMap[pl.id] = it }
+                    if (res.tracks.any { it.id == target.id }) {
+                        members.add(pl.id)
+                    }
+                }
+                Triple(pls, members.toSet(), coverMap.toMap())
+            }
+            _ui.update { st ->
+                if (st.trackMenu.track?.id != target.id) {
+                    st
+                } else {
+                    st.copy(
+                        localPlaylists = playlists,
+                        trackMenu = st.trackMenu.copy(
+                            membershipLoading = false,
+                            initialPlaylistIds = memberIds,
+                            selectedPlaylistIds = memberIds,
+                            playlistThumbs = thumbs,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun exitTrackPlaylistPicker() {
+        playlistMembershipJob?.cancel()
+        _ui.update {
+            it.copy(
+                trackMenu = it.trackMenu.copy(
+                    playlistMode = false,
+                    membershipLoading = false,
+                ),
+            )
+        }
+    }
+
+    fun togglePlaylistSelection(playlistId: Long) {
+        _ui.update { st ->
+            val current = st.trackMenu.selectedPlaylistIds
+            val next = if (playlistId in current) current - playlistId else current + playlistId
+            st.copy(trackMenu = st.trackMenu.copy(selectedPlaylistIds = next))
+        }
+    }
+
+    fun createPlaylistAndSelect(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            repo.createPlaylist(trimmed).onSuccess { created ->
+                val updated = withContext(Dispatchers.IO) {
+                    repo.localPlaylists().getOrNull()
+                }
+                _ui.update { st ->
+                    val list = updated ?: (listOf(created) + st.localPlaylists.filterNot { it.id == created.id })
+                    st.copy(
+                        localPlaylists = list,
+                        trackMenu = st.trackMenu.copy(
+                            selectedPlaylistIds = st.trackMenu.selectedPlaylistIds + created.id,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveTrackPlaylistSelections() {
+        val menu = _ui.value.trackMenu
+        val track = menu.track ?: return
+        if (menu.savingPlaylists) return
+        val toAdd = menu.selectedPlaylistIds - menu.initialPlaylistIds
+        val toRemove = menu.initialPlaylistIds - menu.selectedPlaylistIds
+        if (toAdd.isEmpty() && toRemove.isEmpty()) {
+            closeTrackMenu()
+            return
+        }
+        _ui.update { it.copy(trackMenu = it.trackMenu.copy(savingPlaylists = true)) }
+        viewModelScope.launch {
+            var added = 0
+            var removed = 0
+            withContext(Dispatchers.IO) {
+                for (plId in toAdd) {
+                    if (repo.addToPlaylist(plId, track).isSuccess) {
+                        added++
+                    }
+                }
+                for (plId in toRemove) {
+                    val tracks = repo.localPlaylistTracks(plId).getOrNull()?.tracks.orEmpty()
+                    val positions = tracks.mapIndexedNotNull { idx, tr -> if (tr.id == track.id) idx else null }
+                        .sortedDescending()
+                    var removedAny = false
+                    for (pos in positions) {
+                        if (repo.removeTrackFromPlaylist(plId, pos).isSuccess) {
+                            removedAny = true
+                        }
+                    }
+                    if (removedAny) removed++
+                }
+            }
+            refreshLibrary()
+            val openDest = _ui.value.detail.destination as? DetailDestination.LocalPlaylistDest
+            if (openDest != null && (openDest.id in toAdd || openDest.id in toRemove)) {
+                repo.localPlaylistTracks(openDest.id).onSuccess { res ->
+                    _ui.update { st ->
+                        if (st.detail.destination == openDest) {
+                            st.copy(
+                                detail = st.detail.copy(
+                                    localPlaylist = res.playlist,
+                                    localTracks = res.tracks,
+                                ),
+                            )
+                        } else {
+                            st
+                        }
+                    }
+                }
+            }
+            val msg = when {
+                added > 0 && removed == 0 -> app.getString(R.string.toast_added_to_playlists, added)
+                removed > 0 && added == 0 -> app.getString(R.string.toast_removed_from_playlists, removed)
+                added > 0 || removed > 0 -> app.getString(R.string.toast_playlists_updated)
+                else -> null
+            }
+            _ui.update { it.copy(trackMenu = TrackMenuState(), toast = msg ?: it.toast) }
+        }
+    }
+
+    fun enqueueNextTrack(track: Track) {
+        playback.enqueueNext(track)
+        _ui.update { it.copy(toast = app.getString(R.string.toast_playing_next, track.title)) }
+    }
+
+    fun enqueueLastTrack(track: Track) {
+        playback.enqueueLast(track)
+        _ui.update { it.copy(toast = app.getString(R.string.toast_added_to_queue, track.title)) }
+    }
+
+    fun openTrackAlbum(track: Track) {
+        val albumId = track.albumId?.takeIf { it.isNotBlank() } ?: return
+        openNowPlaying(false)
+        openConnect(false)
+        openDetail(DetailDestination.Album(albumId))
+    }
+
+    fun handoffSpecificTrackToPc(track: Track) {
+        if (!connectState.value.isConnected) return
+        connect.handoffTrackToPc(track)
+        val pcName = connectState.value.remote.deviceName.ifBlank { "PC" }
+        _ui.update { it.copy(toast = app.getString(R.string.toast_sent_to_pc, pcName)) }
     }
 
     fun deletePlaylist(id: Long) {
