@@ -50,6 +50,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.musik.app.ui.MusikViewModel
 import com.musik.app.ui.TrackMenuContext
+import com.musik.app.ui.components.AppUpdateSheet
 import com.musik.app.ui.components.FloatingMiniPlayer
 import com.musik.app.ui.components.Mp3BottomNavBar
 import com.musik.app.ui.components.MusikIcons
@@ -115,6 +116,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         overlayGranted = Settings.canDrawOverlays(this)
+        vm.onAppResumedForUpdate()
     }
 
     override fun onStop() {
@@ -144,6 +146,7 @@ class MainActivity : ComponentActivity() {
             val settings by vm.settingsState.collectAsState()
             val downloads by vm.downloadsState.collectAsState()
             val downloadingIds by vm.downloadingIds.collectAsState()
+            val updateState by vm.updateState.collectAsState()
             val downloadedIds = remember(downloads) { downloads.keys }
             val snackbarHost = remember { SnackbarHostState() }
 
@@ -162,9 +165,10 @@ class MainActivity : ComponentActivity() {
             }
 
             BackHandler(
-                enabled = ui.trackMenu.track != null || ui.nowPlayingOpen || ui.connectOpen || ui.detail.destination != null,
+                enabled = updateState.dialogOpen || ui.trackMenu.track != null || ui.nowPlayingOpen || ui.connectOpen || ui.detail.destination != null,
             ) {
                 when {
+                    updateState.dialogOpen -> vm.dismissUpdateDialog()
                     ui.trackMenu.track != null && ui.trackMenu.playlistMode -> vm.exitTrackPlaylistPicker()
                     ui.trackMenu.track != null -> vm.closeTrackMenu()
                     ui.nowPlayingOpen -> vm.openNowPlaying(false)
@@ -246,6 +250,7 @@ class MainActivity : ComponentActivity() {
                             settings = settings,
                             downloads = downloads,
                             importProgress = ui.importProgress,
+                            updateState = updateState,
                             lyricsOffsetMs = playback.lyricsOffsetMs,
                             pcConnected = connectState.isConnected,
                             pcDeviceName = connectState.remote.deviceName,
@@ -266,6 +271,8 @@ class MainActivity : ComponentActivity() {
                             onSetDynamicIslandEnabled = vm::setDynamicIslandEnabled,
                             onRequestOverlay = ::openOverlayPermissionSettings,
                             onOpenConnect = { vm.openConnect(true) },
+                            onCheckUpdates = vm::checkForUpdatesManual,
+                            onOpenUpdateSheet = vm::openUpdateDialog,
                             bottomPadding = contentBottomPad,
                         )
                     }
@@ -417,6 +424,23 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
+                    }
+
+                    // In-App GitHub Releases Update Sheet (lazy 30-day check / manual check)
+                    AnimatedVisibility(
+                        visible = updateState.dialogOpen && updateState.available != null,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120)),
+                    ) {
+                        AppUpdateSheet(
+                            state = updateState,
+                            onDismiss = vm::dismissUpdateDialog,
+                            onSkipVersion = vm::skipAvailableUpdate,
+                            onDownloadAndInstall = vm::startUpdateDownload,
+                            onCancelDownload = vm::cancelUpdateDownload,
+                            onGrantInstallPermission = vm::openUpdateInstallPermission,
+                            onLaunchPendingInstall = vm::launchPendingUpdateInstall,
+                        )
                     }
 
                     // Toast Snackbar (strictly bounded to 3 lines so errors never obscure the screen)

@@ -218,4 +218,26 @@
     <string name="toast_added_to_playlists">Added to %1$d playlist(s)</string>
     <string name="toast_removed_from_playlists">Removed from %1$d playlist(s)</string>
     <string name="toast_sent_to_pc">Sent to %1$s</string>
+
+    <!-- In-app GitHub Releases updater -->
+    <string name="settings_updates_title">App updates</string>
+    <string name="settings_updates_desc">Version %1$s · Auto-checks every 30 days</string>
+    <string name="settings_updates_available">Version %1$s available</string>
+    <string name="settings_updates_check">Check now</string>
+    <string name="settings_updates_open">Update</string>
+    <string name="update_sheet_title">Update available</string>
+    <string name="update_whats_new">What\'s new</string>
+    <string name="update_download_btn">Download &amp; install (%1$s)</string>
+    <string name="update_download_btn_plain">Download &amp; install</string>
+    <string name="update_downloading">Downloading… %1$s / %2$s (%3$d%%)</string>
+    <string name="update_downloading_indeterminate">Downloading… %1$s</string>
+    <string name="update_later">Later</string>
+    <string name="update_skip">Skip v%1$s</string>
+    <string name="update_permission_hint">Enable "Allow from this source" in Android settings to finish updating Musik.</string>
+    <string name="update_permission_btn">Allow &amp; install</string>
+    <string name="update_install_now">Install now</string>
+    <string name="update_up_to_date">Musik is already up to date (v%1$s)</string>
+    <string name="update_check_failed">Couldn\'t check for updates right now</string>
+    <string name="update_download_failed">Download failed. Try again.</string>
+    <string name="update_install_failed">Couldn\'t open Android installer</string>
 </resources>

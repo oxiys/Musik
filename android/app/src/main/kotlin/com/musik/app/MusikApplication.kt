@@ -20,6 +20,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.musik.app.core.MusikNative
+import com.musik.app.data.AppUpdater
 import com.musik.app.data.MusikRepository
 import com.musik.app.data.SettingsStore
 import com.musik.app.data.TrackDownloader
@@ -81,6 +82,10 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
 
     val playbackManager: PlaybackManager by lazy {
         PlaybackManager(this, repository, mainScope)
+    }
+
+    val appUpdater: AppUpdater by lazy {
+        AppUpdater(this, loopbackSafeHttpClient, repository.json)
     }
 
     @Volatile

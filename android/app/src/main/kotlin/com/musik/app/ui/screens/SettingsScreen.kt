@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +49,7 @@ import com.musik.app.R
 import com.musik.app.data.AppSettingsUi
 import com.musik.app.data.DownloadedTrack
 import com.musik.app.data.ImportProgressUi
+import com.musik.app.data.UpdateUiState
 import com.musik.app.ui.components.MusikIcons
 import com.musik.app.ui.theme.MusikColors
 import java.util.Locale
@@ -57,6 +59,7 @@ fun SettingsScreen(
     settings: AppSettingsUi,
     downloads: Map<String, DownloadedTrack>,
     importProgress: ImportProgressUi,
+    updateState: UpdateUiState = UpdateUiState(),
     lyricsOffsetMs: Int,
     pcConnected: Boolean,
     pcDeviceName: String,
@@ -74,6 +77,8 @@ fun SettingsScreen(
     onSetDynamicIslandEnabled: (Boolean) -> Unit,
     onRequestOverlay: () -> Unit,
     onOpenConnect: () -> Unit,
+    onCheckUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {},
     bottomPadding: Dp,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -84,7 +89,7 @@ fun SettingsScreen(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.1.9" }
+        }.getOrNull().orEmpty().ifBlank { "0.1.10" }
     }
 
     val totalDownloadedMb = remember(downloads) {
@@ -533,6 +538,55 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MusikColors.Text3,
                         )
+                    }
+
+                    HorizontalDivider(color = MusikColors.Stroke)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !updateState.checking) {
+                                if (updateState.available != null) onOpenUpdateSheet() else onCheckUpdates()
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_updates_title),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MusikColors.Text1,
+                            )
+                            Text(
+                                text = updateState.available?.let { upd ->
+                                    stringResource(R.string.settings_updates_available, upd.version)
+                                } ?: stringResource(R.string.settings_updates_desc, appVersion),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (updateState.available != null) accent else MusikColors.Text2,
+                            )
+                        }
+                        if (updateState.checking) {
+                            CircularProgressIndicator(
+                                color = accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            SettingsPillButton(
+                                label = stringResource(
+                                    if (updateState.available != null) {
+                                        R.string.settings_updates_open
+                                    } else {
+                                        R.string.settings_updates_check
+                                    },
+                                ),
+                                selected = updateState.available != null,
+                                accent = accent,
+                                onClick = {
+                                    if (updateState.available != null) onOpenUpdateSheet() else onCheckUpdates()
+                                },
+                            )
+                        }
                     }
                 }
             }

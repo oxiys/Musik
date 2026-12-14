@@ -115,7 +115,7 @@ class MusikPlaybackService : MediaSessionService() {
             .build()
 
         val upstreamFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
-            .setUserAgent("Musik/0.1.9 (Android)")
+            .setUserAgent("Musik/0.1.10 (Android)")
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(app.audioDiskCache)

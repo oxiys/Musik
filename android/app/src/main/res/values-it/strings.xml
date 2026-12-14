@@ -218,4 +218,26 @@
     <string name="toast_added_to_playlists">Aggiunto a %1$d playlist</string>
     <string name="toast_removed_from_playlists">Rimosso da %1$d playlist</string>
     <string name="toast_sent_to_pc">Inviato a %1$s</string>
+
+    <!-- Aggiornamenti in-app da GitHub Releases -->
+    <string name="settings_updates_title">Aggiornamenti app</string>
+    <string name="settings_updates_desc">Versione %1$s · Controllo automatico ogni 30 giorni</string>
+    <string name="settings_updates_available">Disponibile versione %1$s</string>
+    <string name="settings_updates_check">Controlla</string>
+    <string name="settings_updates_open">Aggiorna</string>
+    <string name="update_sheet_title">Aggiornamento disponibile</string>
+    <string name="update_whats_new">Novità</string>
+    <string name="update_download_btn">Scarica e installa (%1$s)</string>
+    <string name="update_download_btn_plain">Scarica e installa</string>
+    <string name="update_downloading">Scaricamento… %1$s / %2$s (%3$d%%)</string>
+    <string name="update_downloading_indeterminate">Scaricamento… %1$s</string>
+    <string name="update_later">Più tardi</string>
+    <string name="update_skip">Ignora v%1$s</string>
+    <string name="update_permission_hint">Attiva "Consenti da questa origine" nelle impostazioni Android per completare l\'aggiornamento.</string>
+    <string name="update_permission_btn">Abilita e installa</string>
+    <string name="update_install_now">Installa ora</string>
+    <string name="update_up_to_date">Musik è già aggiornato (v%1$s)</string>
+    <string name="update_check_failed">Impossibile verificare gli aggiornamenti ora</string>
+    <string name="update_download_failed">Download non riuscito. Riprova.</string>
+    <string name="update_install_failed">Impossibile avviare l\'installer Android</string>
 </resources>

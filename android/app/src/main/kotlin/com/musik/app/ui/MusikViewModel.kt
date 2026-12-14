@@ -27,6 +27,7 @@ import com.musik.app.data.SettingsStore
 import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.ShelfUi
 import com.musik.app.data.Track
+import com.musik.app.data.UpdateUiState
 import com.musik.app.data.computeInlineCompletionSuffix
 import com.musik.app.playback.LocalPlaybackState
 import com.musik.app.playback.PlaybackManager
@@ -146,6 +147,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     val settingsState: StateFlow<AppSettingsUi> = app.settingsStore.state
     val downloadsState: StateFlow<Map<String, DownloadedTrack>> = app.trackDownloader.downloads
     val downloadingIds: StateFlow<Set<String>> = app.trackDownloader.downloadingIds
+    val updateState: StateFlow<UpdateUiState> = app.appUpdater.state
 
     private val _ui = MutableStateFlow(MusikUiState())
     val ui: StateFlow<MusikUiState> = _ui.asStateFlow()
@@ -165,6 +167,8 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     init {
         playback.attach()
         bootstrap()
+        app.appUpdater.cleanupOldApks(viewModelScope)
+        app.appUpdater.checkIfDue(viewModelScope)
         viewModelScope.launch {
             var first = true
             playback.historyRevision.collect {
@@ -1048,6 +1052,25 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
             app.onDismissBackgroundIsland?.invoke()
         }
     }
+
+    // ---- In-App GitHub Releases Updater (lazy 30-day check, 0 background drain) ----
+
+    fun checkForUpdatesManual() {
+        app.appUpdater.checkNow(
+            scope = viewModelScope,
+            manual = true,
+            onToast = { msg -> _ui.update { it.copy(toast = msg) } },
+        )
+    }
+
+    fun openUpdateDialog() = app.appUpdater.openDialog()
+    fun dismissUpdateDialog() = app.appUpdater.dismissDialog()
+    fun skipAvailableUpdate() = app.appUpdater.skipAvailableVersion()
+    fun startUpdateDownload() = app.appUpdater.startDownloadAndInstall(viewModelScope)
+    fun cancelUpdateDownload() = app.appUpdater.cancelDownload()
+    fun openUpdateInstallPermission() = app.appUpdater.openInstallPermissionSettings()
+    fun launchPendingUpdateInstall() = app.appUpdater.launchPendingInstall()
+    fun onAppResumedForUpdate() = app.appUpdater.retryInstallIfPermitted()
 
     fun setDataSaver(enabled: Boolean) {
         app.settingsStore.setDataSaver(enabled)
