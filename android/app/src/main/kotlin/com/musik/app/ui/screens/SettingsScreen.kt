@@ -97,7 +97,7 @@ fun SettingsScreen(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.1.11" }
+        }.getOrNull().orEmpty().ifBlank { "0.1.12" }
     }
 
     val totalDownloadedMb = remember(downloads) {

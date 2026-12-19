@@ -211,7 +211,7 @@ class AppUpdater(
     fun currentVersionName(): String =
         runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.1.11" }
+        }.getOrNull().orEmpty().ifBlank { "0.1.12" }
 
     /** Removes leftover cached APK files from previous updates to keep storage lean. */
     fun cleanupOldApks(scope: CoroutineScope) {
