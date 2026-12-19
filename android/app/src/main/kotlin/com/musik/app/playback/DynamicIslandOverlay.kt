@@ -41,6 +41,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.musik.app.MainActivity
 import com.musik.app.MusikApplication
+import com.musik.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -274,8 +275,8 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
         artJob?.cancel()
 
         val metrics = resolveCutoutMetrics(ctx, manager)
-        val bodyW = minOf(dp(ctx, 340f), metrics.screenWidthPx - dp(ctx, 22f))
-        val bodyH = dp(ctx, 66f)
+        val bodyW = minOf(dp(ctx, 336f), metrics.screenWidthPx - dp(ctx, 24f))
+        val bodyH = dp(ctx, 68f)
         val totalH = metrics.bodyTopLocalY + bodyH
 
         val alreadyAttached = rootContainer != null
@@ -383,13 +384,14 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(ctx, 12f), 0, dp(ctx, 16f), 0)
+            // Mathematically concentric: 11dp margin + 23dp cover radius = 34dp pill radius
+            setPadding(dp(ctx, 11f), 0, dp(ctx, 18f), 0)
             layoutParams = FrameLayout.LayoutParams(bodyW, bodyH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = metrics.bodyTopLocalY
             }
         }
 
-        val coverSize = dp(ctx, 44f)
+        val coverSize = dp(ctx, 46f)
         val cover = ImageView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(coverSize, coverSize).apply {
                 marginEnd = dp(ctx, 12f)
@@ -406,21 +408,26 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
         val textCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(ctx, 12f)
+                marginEnd = dp(ctx, 14f)
             }
         }
 
+        val boldFace = runCatching { ctx.resources.getFont(R.font.inter_bold) }.getOrNull()
+        val medFace = runCatching { ctx.resources.getFont(R.font.inter_medium) }.getOrNull()
+
         val titleTv = TextView(ctx).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F5F5F7"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = -0.02f
+            typeface = boldFace ?: Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
 
         val artistTv = TextView(ctx).apply {
-            setTextColor(Color.parseColor("#A6FFFFFF"))
+            setTextColor(Color.parseColor("#A6A6B2"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = medFace ?: Typeface.SANS_SERIF
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -558,8 +565,8 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
     ) : FrameLayout(context) {
 
         private val density = context.resources.displayMetrics.density
-        private val maxBodyRadius = density * 28f
-        private val maxFilletW = density * 24f
+        private val maxBodyRadius = density * 34f
+        private val maxFilletW = density * 34f
 
         private val dropPath = Path()
         private val arcRect = RectF()
@@ -574,7 +581,7 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
         }
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = density * 0.9f
+            strokeWidth = density * 0.75f
         }
 
         init {
@@ -595,14 +602,15 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
             val glowStartY = if (hasTopCutout) bodyTopY else 0f
+            // Strictly horizontal/bottom-clipped crimson sheen so the top camera cap stays pure #000000 OLED
             glowPaint.shader = LinearGradient(
-                0f, glowStartY, w * 0.72f, h.toFloat(),
+                0f, glowStartY, 0f, h.toFloat(),
                 intArrayOf(
                     Color.TRANSPARENT,
-                    Color.parseColor("#28FA2D48"),
-                    Color.TRANSPARENT,
+                    Color.parseColor("#1CFA2D48"),
+                    Color.parseColor("#0DFA2D48"),
                 ),
-                floatArrayOf(0f, 0.52f, 1f),
+                floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP,
             )
             // Keep top camera cap pure invisible #000000 while giving the lower card a crisp glass rim
@@ -612,12 +620,12 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
                     intArrayOf(
                         Color.TRANSPARENT,
                         Color.TRANSPARENT,
-                        Color.parseColor("#24FFFFFF"),
-                        Color.parseColor("#2AFFFFFF"),
+                        Color.parseColor("#28FFFFFF"),
+                        Color.parseColor("#1CFFFFFF"),
                     ),
                     floatArrayOf(
                         0f,
-                        (bodyTopY * 0.62f / h.toFloat()).coerceIn(0.05f, 0.45f),
+                        (bodyTopY * 0.85f / h.toFloat()).coerceIn(0.05f, 0.55f),
                         (bodyTopY / h.toFloat()).coerceIn(0.15f, 0.65f),
                         1f,
                     ),
@@ -627,7 +635,7 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
                 LinearGradient(
                     0f, 0f, 0f, h.toFloat(),
                     Color.parseColor("#2AFFFFFF"),
-                    Color.parseColor("#18FFFFFF"),
+                    Color.parseColor("#16FFFFFF"),
                     Shader.TileMode.CLAMP,
                 )
             }
@@ -687,19 +695,19 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
                 return
             }
 
-            val filletL = minOf(maxFilletW, leftShoulder * 0.85f)
-            val filletR = minOf(maxFilletW, rightShoulder * 0.85f)
-            val capMidY = minOf(capR, curBodyTop * 0.52f)
-            val ctrlY = capMidY + (curBodyTop - capMidY) * 0.78f
+            val filletL = minOf(maxFilletW, leftShoulder * 0.90f)
+            val filletR = minOf(maxFilletW, rightShoulder * 0.90f)
+            val capMidY = minOf(capR, curBodyTop * 0.48f)
+            val ctrlY = capMidY + (curBodyTop - capMidY) * 0.84f
 
             // 1. Top semicircular camera cap (180° -> 0°, clockwise)
             arcRect.set(capLeft, 0f, capRight, capMidY * 2f)
             dropPath.arcTo(arcRect, 180f, 180f, true)
 
-            // 2. Right concave liquid-metaball fillet (C¹ smooth vertical -> horizontal)
+            // 2. Right concave liquid-metaball fillet (smoother organic teardrop into pill)
             dropPath.cubicTo(
                 capRight, ctrlY,
-                capRight + filletR * 0.22f, curBodyTop,
+                capRight + filletR * 0.30f, curBodyTop,
                 capRight + filletR, curBodyTop,
             )
 
@@ -726,7 +734,7 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
             // 7. Top-left shoulder + left concave liquid-metaball fillet back into camera cap
             dropPath.lineTo(capLeft - filletL, curBodyTop)
             dropPath.cubicTo(
-                capLeft - filletL * 0.22f, curBodyTop,
+                capLeft - filletL * 0.30f, curBodyTop,
                 capLeft, ctrlY,
                 capLeft, capMidY,
             )
@@ -737,7 +745,12 @@ class DynamicIslandOverlay(private val serviceContext: Context) {
             if (dropPath.isEmpty) return
             canvas.drawPath(dropPath, bgPaint)
             if (progress > 0.25f) {
+                val save = canvas.save()
+                if (hasTopCutout) {
+                    canvas.clipRect(0f, bodyTopY, width.toFloat(), height.toFloat())
+                }
                 canvas.drawPath(dropPath, glowPaint)
+                canvas.restoreToCount(save)
             }
             canvas.drawPath(dropPath, borderPaint)
         }

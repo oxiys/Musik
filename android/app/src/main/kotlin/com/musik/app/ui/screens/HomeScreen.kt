@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,18 +45,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.musik.app.R
 import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.ShelfUi
 import com.musik.app.data.Track
 import com.musik.app.ui.HomeArtistPill
 import com.musik.app.ui.MusikUiState
+import com.musik.app.ui.components.HomeLoadingSkeleton
 import com.musik.app.ui.components.MediaCard
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
+import com.musik.app.ui.components.SectionHeader
 import com.musik.app.ui.components.artistLabel
+import com.musik.app.ui.components.pressScale
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
 
 @Composable
 fun HomeScreen(
@@ -88,43 +92,50 @@ fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        // Top Brand Bar with crisp Musik mark
+        // Top Brand Bar with crisp Musik mark & tonal action buttons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
                 painter = painterResource(R.drawable.musik_mark),
                 contentDescription = "Musik",
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(30.dp),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 text = "Musik",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 23.sp,
-                ),
+                style = MaterialTheme.typography.headlineMedium,
                 color = MusikColors.Text1,
                 modifier = Modifier.weight(1f),
             )
 
-            Box {
-                IconButton(onClick = onOpenConnect, modifier = Modifier.size(36.dp)) {
+            Box(
+                modifier = Modifier.size(44.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (pcConnected) MusikColors.GreenSoft else MusikColors.Surface1)
+                        .clickable(onClick = onOpenConnect),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         imageVector = MusikIcons.Connect,
                         contentDescription = stringResource(R.string.connect_title),
-                        tint = if (pcConnected) accent else MusikColors.Text1,
-                        modifier = Modifier.size(21.dp),
+                        tint = if (pcConnected) MusikColors.Green else MusikColors.Text1,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
                 if (pcConnected) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 6.dp)
+                            .padding(top = 4.dp, end = 4.dp)
                             .size(7.dp)
                             .clip(CircleShape)
                             .background(MusikColors.Green),
@@ -132,24 +143,36 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.width(2.dp))
-            IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = MusikIcons.Refresh,
-                    contentDescription = stringResource(R.string.refresh),
-                    tint = MusikColors.Text2,
-                    modifier = Modifier.size(18.dp),
-                )
+            Spacer(Modifier.width(4.dp))
+            Box(
+                modifier = Modifier.size(44.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(MusikColors.Surface1)
+                        .clickable(onClick = onRefresh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MusikIcons.Refresh,
+                        contentDescription = stringResource(R.string.refresh),
+                        tint = MusikColors.Text2,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
-        // Home / Esplora pill switcher
+        // Home / Esplora editorial pill switcher
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FeedChip(stringResource(R.string.feed_home), selected = ui.feedMode == 0, accent = accent) { onSetFeedMode(0) }
-            FeedChip(stringResource(R.string.feed_explore), selected = ui.feedMode == 1, accent = accent) { onSetFeedMode(1) }
+            FeedChip(stringResource(R.string.feed_home), selected = ui.feedMode == 0) { onSetFeedMode(0) }
+            FeedChip(stringResource(R.string.feed_explore), selected = ui.feedMode == 1) { onSetFeedMode(1) }
         }
 
         Spacer(Modifier.height(6.dp))
@@ -163,9 +186,7 @@ fun HomeScreen(
                 )
             }
             loading && shelves.isEmpty() && !hasPersonalContent -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
-                }
+                HomeLoadingSkeleton(modifier = Modifier.fillMaxSize())
             }
             error != null && shelves.isEmpty() && !hasPersonalContent -> {
                 CenterMessage(
@@ -177,21 +198,16 @@ fun HomeScreen(
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = bottomPadding + 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding + 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     // 1. Personalized Quick Picks 2x3 compact grid (instant from local SQLite, 0 network)
                     if (!isExplore && ui.homeQuickPicks.isNotEmpty()) {
                         item(key = "personal_quick_picks") {
                             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                Text(
-                                    text = stringResource(R.string.home_quick_picks),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 18.sp,
-                                    ),
-                                    color = MusikColors.Text1,
-                                    modifier = Modifier.padding(bottom = 10.dp),
+                                SectionHeader(
+                                    title = stringResource(R.string.home_quick_picks),
+                                    modifier = Modifier.padding(bottom = 12.dp),
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     ui.homeQuickPicks.chunked(2).forEach { pair ->
@@ -223,25 +239,14 @@ fun HomeScreen(
                     if (!isExplore && ui.homeForYouTracks.isNotEmpty()) {
                         item(key = "personal_for_you") {
                             Column {
-                                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.home_for_you),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 18.sp,
-                                        ),
-                                        color = MusikColors.Text1,
-                                    )
-                                    if (ui.homeForYouSeedLabel.isNotBlank()) {
-                                        Text(
-                                            text = stringResource(R.string.home_based_on, ui.homeForYouSeedLabel),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MusikColors.Text2,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
+                                SectionHeader(
+                                    title = stringResource(R.string.home_for_you),
+                                    subtitle = ui.homeForYouSeedLabel.takeIf { it.isNotBlank() }?.let {
+                                        stringResource(R.string.home_based_on, it)
+                                    },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                )
+                                Spacer(Modifier.height(6.dp))
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -262,17 +267,13 @@ fun HomeScreen(
                     if (!isExplore && ui.homeTopArtists.isNotEmpty()) {
                         item(key = "personal_top_artists") {
                             Column {
-                                Text(
-                                    text = stringResource(R.string.home_your_artists),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 18.sp,
-                                    ),
-                                    color = MusikColors.Text1,
+                                SectionHeader(
+                                    title = stringResource(R.string.home_your_artists),
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                 )
+                                Spacer(Modifier.height(6.dp))
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     items(ui.homeTopArtists, key = { "ta-${it.name.lowercase()}" }) { pill ->
@@ -290,15 +291,11 @@ fun HomeScreen(
                     if (!isExplore && ui.homeHeavyRotation.size >= 3) {
                         item(key = "personal_heavy_rotation") {
                             Column {
-                                Text(
-                                    text = stringResource(R.string.home_heavy_rotation),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 18.sp,
-                                    ),
-                                    color = MusikColors.Text1,
+                                SectionHeader(
+                                    title = stringResource(R.string.home_heavy_rotation),
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                 )
+                                Spacer(Modifier.height(6.dp))
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -318,15 +315,11 @@ fun HomeScreen(
                     // 5. YouTube Music discovery & charts shelves
                     items(shelves, key = { it.title }) { shelf ->
                         Column {
-                            Text(
-                                text = shelf.title,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 18.sp,
-                                ),
-                                color = MusikColors.Text1,
+                            SectionHeader(
+                                title = shelf.title,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             )
+                            Spacer(Modifier.height(6.dp))
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -361,15 +354,25 @@ private fun QuickPickTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(MusikRadii.md)
     val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
-            .height(54.dp)
+            .height(56.dp)
+            .pressScale(interaction, 0.97f)
             .clip(shape)
-            .background(if (isPlaying) accent.copy(alpha = 0.16f) else MusikColors.Surface1)
-            .border(1.dp, if (isPlaying) accent.copy(alpha = 0.45f) else MusikColors.Stroke, shape)
+            .background(if (isPlaying) accent.copy(alpha = 0.14f) else MusikColors.SurfaceRaised)
+            .then(
+                if (isPlaying) {
+                    Modifier.border(0.5.dp, MusikColors.AccentBorder, shape)
+                } else {
+                    Modifier
+                },
+            )
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 onClick = onClick,
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -383,24 +386,22 @@ private fun QuickPickTile(
             url = track.sizedThumb(112),
             contentDescription = track.title,
             decodePx = 112,
-            shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
-            modifier = Modifier.size(54.dp),
+            shape = RoundedCornerShape(topStart = MusikRadii.md, bottomStart = MusikRadii.md),
+            modifier = Modifier.size(56.dp),
         )
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp,
-                ),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = if (isPlaying) accent else MusikColors.Text1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = artistLabel(track),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelSmall,
                 color = MusikColors.Text2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -414,11 +415,17 @@ private fun TopArtistChip(
     pill: HomeArtistPill,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .width(88.dp)
+            .pressScale(interaction, 0.95f)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -427,17 +434,12 @@ private fun TopArtistChip(
             contentDescription = pill.name,
             decodePx = 180,
             shape = CircleShape,
-            modifier = Modifier
-                .size(78.dp)
-                .border(1.dp, MusikColors.StrokeStrong, CircleShape),
+            modifier = Modifier.size(80.dp),
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = pill.name,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-            ),
+            style = MaterialTheme.typography.labelMedium,
             color = MusikColors.Text1,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -448,21 +450,26 @@ private fun TopArtistChip(
 }
 
 @Composable
-private fun FeedChip(label: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+private fun FeedChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) accent else MusikColors.Surface1)
-            .border(1.dp, if (selected) accent else MusikColors.Stroke, RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
+            .pressScale(interaction, 0.95f)
+            .clip(RoundedCornerShape(MusikRadii.pill))
+            .background(if (selected) MusikColors.Text1 else MusikColors.Surface1)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
+            style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             ),
-            color = if (selected) Color.White else MusikColors.Text2,
+            color = if (selected) MusikColors.BgBase else MusikColors.Text2,
         )
     }
 }

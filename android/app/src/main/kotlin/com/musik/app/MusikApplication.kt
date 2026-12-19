@@ -77,7 +77,7 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
     val settingsStore: SettingsStore by lazy { SettingsStore(this) }
 
     val trackDownloader: TrackDownloader by lazy {
-        TrackDownloader(this, repository, loopbackSafeHttpClient, settingsStore, repository.json)
+        TrackDownloader(this, repository, loopbackSafeHttpClient, settingsStore, repository.json, ioScope)
     }
 
     val playbackManager: PlaybackManager by lazy {
@@ -103,6 +103,12 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
             LeastRecentlyUsedCacheEvictor(96L * 1024L * 1024L),
             StandaloneDatabaseProvider(this),
         ).also { audioDiskCacheRef = it }
+    }
+
+    /** Returns true when the active default network is metered (cellular / hotspot). */
+    fun isActiveNetworkMetered(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        return runCatching { cm.isActiveNetworkMetered }.getOrDefault(false)
     }
 
     /** Returns true if at least the first 64 KiB of `trackId` are already in flash `SimpleCache`. */

@@ -193,6 +193,7 @@
 
     <!-- Menu azioni brano e selettore multi-playlist -->
     <string name="more_options">Altre opzioni</string>
+    <string name="action_more">Altro</string>
     <string name="action_add_to_playlist">Playlist</string>
     <string name="action_play_next">Dopo</string>
     <string name="action_add_to_queue">Aggiungi in fondo alla coda</string>

@@ -71,6 +71,8 @@ import com.musik.app.data.formatDurationSec
 import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.TrackMenuState
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
+import com.musik.app.ui.theme.TABULAR_NUMS
 
 /**
  * Floating dark bottom sheet for track context actions and multi-select playlist management.
@@ -112,7 +114,7 @@ fun TrackActionSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(MusikColors.Scrim)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -128,9 +130,9 @@ fun TrackActionSheet(
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp)
                 .graphicsLayer { translationY = dragOffsetY.coerceAtLeast(0f) }
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF121218))
-                .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(MusikRadii.sheet))
+                .background(MusikColors.SurfaceSheet)
+                .border(0.5.dp, MusikColors.StrokeStrong, RoundedCornerShape(MusikRadii.sheet))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -344,7 +346,7 @@ private fun TrackActionsView(
                     }
                     Text(
                         text = sub,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMS),
                         color = MusikColors.Text2,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -366,8 +368,7 @@ private fun TrackActionsView(
                 icon = MusikIcons.PlaylistAdd,
                 label = stringResource(R.string.action_add_to_playlist),
                 tint = accent,
-                containerColor = accent.copy(alpha = 0.14f),
-                borderColor = accent.copy(alpha = 0.36f),
+                containerColor = MusikColors.AccentSoft,
                 onClick = onOpenPlaylistPicker,
                 modifier = Modifier.weight(1f),
             )
@@ -375,8 +376,7 @@ private fun TrackActionsView(
                 icon = if (isLiked) MusikIcons.HeartFilled else MusikIcons.HeartOutline,
                 label = stringResource(if (isLiked) R.string.action_liked else R.string.action_like),
                 tint = if (isLiked) accent else MusikColors.Text1,
-                containerColor = if (isLiked) accent.copy(alpha = 0.12f) else MusikColors.Surface1,
-                borderColor = if (isLiked) accent.copy(alpha = 0.30f) else MusikColors.Stroke,
+                containerColor = if (isLiked) MusikColors.AccentSoft else MusikColors.Surface1,
                 onClick = onToggleLike,
                 modifier = Modifier.weight(1f),
             )
@@ -385,7 +385,6 @@ private fun TrackActionsView(
                 label = stringResource(R.string.action_play_next),
                 tint = MusikColors.Text1,
                 containerColor = MusikColors.Surface1,
-                borderColor = MusikColors.Stroke,
                 onClick = onPlayNext,
                 modifier = Modifier.weight(1f),
             )
@@ -399,8 +398,7 @@ private fun TrackActionsView(
                     },
                 ),
                 tint = if (isDownloaded) MusikColors.Green else MusikColors.Text1,
-                containerColor = if (isDownloaded) MusikColors.Green.copy(alpha = 0.12f) else MusikColors.Surface1,
-                borderColor = if (isDownloaded) MusikColors.Green.copy(alpha = 0.32f) else MusikColors.Stroke,
+                containerColor = if (isDownloaded) MusikColors.GreenSoft else MusikColors.Surface1,
                 loading = isDownloading,
                 onClick = onToggleDownload,
                 modifier = Modifier.weight(1f),
@@ -782,18 +780,22 @@ private fun QuickActionTile(
     label: String,
     tint: Color,
     containerColor: Color,
-    borderColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
+            .pressScale(interaction, 0.94f)
             .clip(RoundedCornerShape(14.dp))
             .background(containerColor)
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 11.dp),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

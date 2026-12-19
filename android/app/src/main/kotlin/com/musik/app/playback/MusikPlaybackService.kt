@@ -42,9 +42,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Low-RAM, battery-optimized background audio service backed by AndroidX Media3:
- * - Audio-only buffer strictly capped at 4 MiB (`DefaultLoadControl`).
- * - Smart hardware DSP `AudioOffloadPreferences`: enabled in normal playback for minimal battery
- *   drain, bypassed to standard PCM during active VoIP/phone calls (`MODE_IN_COMMUNICATION`).
+ * - Audio-only buffer capped at 6 MiB (`DefaultLoadControl`, up to 4 min) to burst-fetch tracks
+ *   and keep the cellular modem asleep.
+ * - Uses in-process ARM64 NEON FFmpeg PCM decode (hardware `COMPRESS_OFFLOAD` disabled because
+ *   Pixel Tensor audioserver repeatedly invalidates offload tracks with `-32 EPIPE`).
  * - Polite custom AudioFocus: pauses other media apps on Play and respects focus loss/ducking,
  *   while NEVER silently blocking explicit user Play during VoIP calls holding LOCK focus.
  * - `ForwardingPlayer` wires notification, lockscreen & Bluetooth Next/Previous directly into
@@ -104,11 +105,11 @@ class MusikPlaybackService : MediaSessionService() {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 30_000,
-                /* maxBufferMs = */ 120_000,
+                /* maxBufferMs = */ 240_000,
                 /* bufferForPlaybackMs = */ 300,
                 /* bufferForPlaybackAfterRebufferMs = */ 1_500,
             )
-            .setTargetBufferBytes(4 * 1024 * 1024) // Strict 4 MiB RAM cap; burst-fetches up to 2 min so modem sleeps
+            .setTargetBufferBytes(6 * 1024 * 1024) // 6 MiB cap; burst-fetches an entire song so cellular modem sleeps
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
@@ -123,7 +124,7 @@ class MusikPlaybackService : MediaSessionService() {
             .build()
 
         val upstreamFactory = OkHttpDataSource.Factory(loopbackSafeHttp)
-            .setUserAgent("Musik/0.1.10 (Android)")
+            .setUserAgent("Musik/0.1.11 (Android)")
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(app.audioDiskCache)

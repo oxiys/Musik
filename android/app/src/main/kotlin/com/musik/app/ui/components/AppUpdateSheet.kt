@@ -42,6 +42,8 @@ import com.musik.app.R
 import com.musik.app.data.UpdateInstallState
 import com.musik.app.data.UpdateUiState
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
+import com.musik.app.ui.theme.TABULAR_NUMS
 import java.util.Locale
 
 private fun formatBytesMb(bytes: Long): String {
@@ -71,7 +73,7 @@ fun AppUpdateSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.64f))
+            .background(MusikColors.Scrim)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -89,9 +91,9 @@ fun AppUpdateSheet(
                 .padding(horizontal = 10.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF121218))
-                .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(MusikRadii.sheet))
+                .background(MusikColors.SurfaceSheet)
+                .border(0.5.dp, MusikColors.StrokeStrong, RoundedCornerShape(MusikRadii.sheet))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -168,7 +170,7 @@ fun AppUpdateSheet(
                         if (sizeLabel.isNotBlank()) {
                             Text(
                                 text = sizeLabel,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMS),
                                 color = MusikColors.Text2,
                             )
                         }
@@ -283,7 +285,10 @@ fun AppUpdateSheet(
                                 formatBytesMb(st.downloadedBytes).ifBlank { "0.0 MB" },
                             )
                         },
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = TABULAR_NUMS,
+                        ),
                         color = MusikColors.Text1,
                     )
                     Spacer(Modifier.height(8.dp))
@@ -389,13 +394,19 @@ private fun PrimaryActionPill(
     accent: Color,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .height(48.dp)
+            .pressScale(interaction, 0.97f)
+            .clip(RoundedCornerShape(MusikRadii.pill))
             .background(accent)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -425,10 +436,9 @@ private fun SecondaryActionPill(
 ) {
     Box(
         modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .height(42.dp)
+            .clip(RoundedCornerShape(MusikRadii.pill))
             .background(MusikColors.Surface1)
-            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(999.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

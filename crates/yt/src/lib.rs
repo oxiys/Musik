@@ -63,8 +63,8 @@ pub fn build_mobile_http_builder() -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(8))
         .read_timeout(Duration::from_secs(12))
-        .tcp_keepalive(Duration::from_secs(15))
-        .pool_idle_timeout(Duration::from_secs(10))
+        .tcp_keepalive(Duration::from_secs(60))
+        .pool_idle_timeout(Duration::from_secs(30))
         .pool_max_idle_per_host(2);
 
     #[cfg(target_os = "android")]

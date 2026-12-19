@@ -29,16 +29,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -140,13 +141,13 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val ui by vm.ui.collectAsState()
-            val playback by vm.playbackState.collectAsState()
-            val connectState by vm.connectState.collectAsState()
-            val settings by vm.settingsState.collectAsState()
-            val downloads by vm.downloadsState.collectAsState()
-            val downloadingIds by vm.downloadingIds.collectAsState()
-            val updateState by vm.updateState.collectAsState()
+            val ui by vm.ui.collectAsStateWithLifecycle()
+            val playback by vm.playbackState.collectAsStateWithLifecycle()
+            val connectState by vm.connectState.collectAsStateWithLifecycle()
+            val settings by vm.settingsState.collectAsStateWithLifecycle()
+            val downloads by vm.downloadsState.collectAsStateWithLifecycle()
+            val downloadingIds by vm.downloadingIds.collectAsStateWithLifecycle()
+            val updateState by vm.updateState.collectAsStateWithLifecycle()
             val downloadedIds = remember(downloads) { downloads.keys }
             val snackbarHost = remember { SnackbarHostState() }
 
@@ -313,20 +314,22 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                            // Floating Mini-Player docked cleanly above Bottom Nav Bar
-                            playback.currentTrack?.let { track ->
-                                Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-                                    FloatingMiniPlayer(
-                                        track = track,
-                                        isPlaying = playback.isPlaying,
-                                        isLoading = playback.isLoading,
-                                        durMs = playback.durMs,
-                                        positionMsFlow = vm.positionMs,
-                                        onOpenNowPlaying = { vm.openNowPlaying(true) },
-                                        onTogglePlay = vm::togglePlayPause,
-                                        onNext = vm::next,
-                                        onPrevious = vm::previous,
-                                    )
+                            // Floating Mini-Player (unmounted while opaque NowPlayingSheet covers screen to save 1 Hz redraws)
+                            if (!ui.nowPlayingOpen) {
+                                playback.currentTrack?.let { track ->
+                                    Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                        FloatingMiniPlayer(
+                                            track = track,
+                                            isPlaying = playback.isPlaying,
+                                            isLoading = playback.isLoading,
+                                            durMs = playback.durMs,
+                                            positionMsFlow = vm.positionMs,
+                                            onOpenNowPlaying = { vm.openNowPlaying(true) },
+                                            onTogglePlay = vm::togglePlayPause,
+                                            onNext = vm::next,
+                                            onPrevious = vm::previous,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -453,7 +456,8 @@ class MainActivity : ComponentActivity() {
                     ) { data ->
                         Snackbar(
                             containerColor = MusikColors.SurfaceRaised,
-                            contentColor = Color.White,
+                            contentColor = MusikColors.Text1,
+                            shape = RoundedCornerShape(14.dp),
                         ) {
                             Text(
                                 text = data.visuals.message,

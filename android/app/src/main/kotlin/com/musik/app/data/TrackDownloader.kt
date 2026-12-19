@@ -10,12 +10,14 @@ import android.provider.MediaStore
 import android.util.Log
 import com.musik.app.core.MusikNative
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -94,15 +96,27 @@ class TrackDownloader(
     private val httpClient: OkHttpClient,
     private val settingsStore: SettingsStore,
     private val json: Json,
+    ioScope: CoroutineScope? = null,
 ) {
     private val appContext = context.applicationContext
     private val indexFile = File(appContext.filesDir, "downloads_index.json")
 
-    private val _downloads = MutableStateFlow<Map<String, DownloadedTrack>>(loadIndex())
+    private val _downloads = MutableStateFlow<Map<String, DownloadedTrack>>(emptyMap())
     val downloads: StateFlow<Map<String, DownloadedTrack>> = _downloads.asStateFlow()
 
     private val _downloadingIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadingIds: StateFlow<Set<String>> = _downloadingIds.asStateFlow()
+
+    init {
+        // Parse and validate offline URIs off the Main thread so cold start performs zero
+        // synchronous ContentResolver Binder IPC calls.
+        ioScope?.launch {
+            val loaded = loadIndex()
+            if (loaded.isNotEmpty()) {
+                _downloads.update { current -> loaded + current }
+            }
+        }
+    }
 
     private fun loadIndex(): Map<String, DownloadedTrack> {
         if (!indexFile.exists()) return emptyMap()

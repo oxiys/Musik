@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
@@ -278,8 +279,10 @@ fun DynamicIslandToast(
                     Icon(
                         imageVector = if (isPlaying) MusikIcons.Pause else MusikIcons.Play,
                         contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = Color(0xFF0B0B0E),
-                        modifier = Modifier.size(16.dp),
+                        tint = MusikColors.BgBase,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .then(if (!isPlaying) Modifier.offset(x = 1.dp) else Modifier),
                     )
                 }
 

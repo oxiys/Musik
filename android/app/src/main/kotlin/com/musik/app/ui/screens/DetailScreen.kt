@@ -21,8 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,9 +47,12 @@ import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.components.MediaCard
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
+import com.musik.app.ui.components.SectionHeader
+import com.musik.app.ui.components.SkeletonTrackRow
 import com.musik.app.ui.components.SwipeToDeleteTrackRow
 import com.musik.app.ui.components.TrackRowItem
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
 
 @Composable
 fun DetailScreen(
@@ -95,19 +98,16 @@ fun DetailScreen(
                 Box(
                     modifier = Modifier
                         .padding(end = 8.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (detail.saved) accent.copy(alpha = 0.2f) else MusikColors.Surface1)
-                        .border(
-                            1.dp,
-                            if (detail.saved) accent else MusikColors.Stroke,
-                            RoundedCornerShape(999.dp),
-                        )
+                        .clip(RoundedCornerShape(MusikRadii.pill))
+                        .background(if (detail.saved) MusikColors.AccentSoft else MusikColors.SurfaceRaised)
                         .clickable(onClick = onToggleSave)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                        .padding(horizontal = 15.dp, vertical = 7.dp),
                 ) {
                     Text(
                         text = stringResource(if (detail.saved) R.string.saved else R.string.save),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
                         color = if (detail.saved) accent else MusikColors.Text1,
                     )
                 }
@@ -116,8 +116,38 @@ fun DetailScreen(
 
         when {
             detail.loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(204.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MusikColors.SurfaceRaised),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(196.dp)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MusikColors.SurfaceRaised),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(116.dp)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MusikColors.Surface1),
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    repeat(5) {
+                        SkeletonTrackRow()
+                    }
                 }
             }
             detail.error != null -> {
@@ -201,8 +231,8 @@ fun DetailScreen(
                                 url = resizeGoogleThumb(ar.thumb, 320),
                                 contentDescription = ar.name,
                                 decodePx = 320,
-                                shape = RoundedCornerShape(80.dp),
-                                modifier = Modifier.size(160.dp),
+                                shape = CircleShape,
+                                modifier = Modifier.size(168.dp),
                             )
                             Spacer(Modifier.height(14.dp))
                             Text(
@@ -221,10 +251,8 @@ fun DetailScreen(
                             )
                         }
                         item {
-                            Text(
-                                text = stringResource(R.string.popular_tracks),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = MusikColors.Text1,
+                            SectionHeader(
+                                title = stringResource(R.string.popular_tracks),
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }
@@ -304,13 +332,13 @@ private fun CollectionTracksBody(
                     url = thumb,
                     contentDescription = title,
                     decodePx = 320,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.size(196.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.size(208.dp),
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.headlineMedium,
                     color = MusikColors.Text1,
                     textAlign = TextAlign.Center,
                 )
@@ -373,12 +401,11 @@ private fun ArtistShelf(
     onOpenItem: (ShelfItemUi) -> Unit,
 ) {
     Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-            color = MusikColors.Text1,
+        SectionHeader(
+            title = title,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
+        Spacer(Modifier.height(6.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

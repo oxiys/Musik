@@ -22,11 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -70,9 +70,12 @@ import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.components.MediaCard
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
+import com.musik.app.ui.components.SectionHeader
+import com.musik.app.ui.components.SkeletonTrackRow
 import com.musik.app.ui.components.SwipeToDeleteTrackRow
 import com.musik.app.ui.components.TrackRowItem
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
 
 private val SEARCH_FILTERS = listOf(
     "all" to R.string.filter_all,
@@ -149,21 +152,21 @@ fun SearchScreen(
     ) {
         Text(
             text = stringResource(R.string.search_title),
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.headlineLarge,
             color = MusikColors.Text1,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
         )
 
-        // Apple frosted pill search bar with inline ghost completion
+        // Tonal search bar capsule with inline ghost completion
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .height(46.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .height(48.dp)
+                .clip(RoundedCornerShape(MusikRadii.lg))
                 .background(MusikColors.SurfaceRaised)
-                .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp),
+                .border(0.5.dp, MusikColors.StrokeStrong, RoundedCornerShape(MusikRadii.lg))
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -239,7 +242,7 @@ fun SearchScreen(
             }
         }
 
-        // Filter pills
+        // Filter pills (high-contrast monochrome active state)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -248,16 +251,17 @@ fun SearchScreen(
                 val selected = ui.searchFilter == key
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) accent else MusikColors.Surface1)
-                        .border(1.dp, if (selected) accent else MusikColors.Stroke, RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(MusikRadii.pill))
+                        .background(if (selected) MusikColors.Text1 else MusikColors.Surface1)
                         .clickable { onFilterChange(key) }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
                     Text(
                         text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) Color.White else MusikColors.Text2,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (selected) MusikColors.BgBase else MusikColors.Text2,
                     )
                 }
             }
@@ -311,14 +315,13 @@ fun SearchScreen(
                                 items(ui.searchHistory, key = { "hist-$it" }) { q ->
                                     Row(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(RoundedCornerShape(MusikRadii.pill))
                                             .background(MusikColors.Surface1)
-                                            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(999.dp))
                                             .clickable {
                                                 keyboard?.hide()
                                                 onAcceptSuggestion(q)
                                             }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                            .padding(horizontal = 13.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Icon(
@@ -400,8 +403,10 @@ fun SearchScreen(
             }
 
             ui.searchLoading && !hasLivePreview -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
+                Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
+                    repeat(7) {
+                        SkeletonTrackRow()
+                    }
                 }
             }
 
@@ -471,14 +476,13 @@ fun SearchScreen(
                                         items(displaySuggestions, key = { "sug-chip-$it" }) { term ->
                                             Row(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .clip(RoundedCornerShape(MusikRadii.pill))
                                                     .background(MusikColors.Surface1)
-                                                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(999.dp))
                                                     .clickable {
                                                         keyboard?.hide()
                                                         onAcceptSuggestion(term)
                                                     }
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                    .padding(horizontal = 12.dp, vertical = 7.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Icon(
@@ -505,18 +509,13 @@ fun SearchScreen(
                         instantTop?.let { top ->
                             item {
                                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.best_result),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = MusikColors.Text1,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
+                                    SectionHeader(title = stringResource(R.string.best_result))
+                                    Spacer(Modifier.height(10.dp))
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .clip(RoundedCornerShape(18.dp))
                                             .background(MusikColors.SurfaceRaised)
-                                            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(16.dp))
                                             .combinedClickable(
                                                 onClick = {
                                                     keyboard?.hide()
@@ -539,8 +538,8 @@ fun SearchScreen(
                                             url = top.thumb,
                                             contentDescription = top.title,
                                             decodePx = 180,
-                                            shape = if (top.isArtist) RoundedCornerShape(36.dp) else RoundedCornerShape(12.dp),
-                                            modifier = Modifier.size(68.dp),
+                                            shape = if (top.isArtist) CircleShape else RoundedCornerShape(MusikRadii.md),
+                                            modifier = Modifier.size(72.dp),
                                         )
                                         Spacer(Modifier.width(14.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -583,10 +582,8 @@ fun SearchScreen(
 
                         if (instantTracks.isNotEmpty()) {
                             item {
-                                Text(
-                                    text = stringResource(R.string.tracks_section),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = MusikColors.Text1,
+                                SectionHeader(
+                                    title = stringResource(R.string.tracks_section),
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
@@ -656,12 +653,11 @@ private fun CardCarousel(
     onOpenItem: (ShelfItemUi) -> Unit,
 ) {
     Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-            color = MusikColors.Text1,
+        SectionHeader(
+            title = title,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
+        Spacer(Modifier.height(6.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

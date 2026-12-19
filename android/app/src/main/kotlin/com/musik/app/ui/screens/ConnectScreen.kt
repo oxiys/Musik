@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,6 +58,8 @@ import com.musik.app.ui.components.Mp3SyncedLyricsList
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
+import com.musik.app.ui.theme.TABULAR_NUMS
 
 @Composable
 fun ConnectScreen(
@@ -144,10 +147,9 @@ fun ConnectScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(MusikColors.SurfaceRaised)
-                            .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(18.dp))
-                            .padding(18.dp),
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MusikColors.SurfacePanel)
+                            .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
@@ -220,9 +222,8 @@ fun ConnectScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(MusikColors.SurfacePanel)
-                            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(18.dp))
                             .padding(16.dp),
                     ) {
                         Text(
@@ -269,12 +270,19 @@ fun ConnectScreen(
                     val selected = subTab == idx
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (selected) accent else MusikColors.Surface1)
+                            .clip(RoundedCornerShape(MusikRadii.pill))
+                            .background(if (selected) MusikColors.Text1 else MusikColors.Surface1)
                             .clickable { subTab = idx }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                     ) {
-                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else MusikColors.Text2)
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = TABULAR_NUMS,
+                            ),
+                            color = if (selected) MusikColors.BgBase else MusikColors.Text2,
+                        )
                     }
                 }
             }
@@ -294,10 +302,9 @@ fun ConnectScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(MusikColors.SurfaceRaised)
-                                    .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(20.dp))
-                                    .padding(16.dp),
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(MusikColors.SurfacePanel)
+                                    .padding(18.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     MusikArtwork(
@@ -353,8 +360,16 @@ fun ConnectScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(formatDurationMs(remote.posMs), fontSize = 11.sp, color = MusikColors.Text3)
-                                    Text(formatDurationMs(remote.durMs), fontSize = 11.sp, color = MusikColors.Text3)
+                                    Text(
+                                        formatDurationMs(remote.posMs),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMS),
+                                        color = MusikColors.Text3,
+                                    )
+                                    Text(
+                                        formatDurationMs(remote.durMs),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMS),
+                                        color = MusikColors.Text3,
+                                    )
                                 }
 
                                 Spacer(Modifier.height(8.dp))
@@ -381,7 +396,9 @@ fun ConnectScreen(
                                             imageVector = if (remote.isPlaying) MusikIcons.Pause else MusikIcons.Play,
                                             contentDescription = stringResource(if (remote.isPlaying) R.string.pause else R.string.play),
                                             tint = MusikColors.BgBase,
-                                            modifier = Modifier.size(26.dp),
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .then(if (!remote.isPlaying) Modifier.offset(x = 1.5.dp) else Modifier),
                                         )
                                     }
                                     IconButton(onClick = { connect.next() }) {
@@ -415,9 +432,9 @@ fun ConnectScreen(
                                     )
                                     Text(
                                         text = "${(remote.volume * 100).toInt()}%",
-                                        fontSize = 11.5.sp,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMS),
                                         color = MusikColors.Text3,
-                                        modifier = Modifier.width(36.dp),
+                                        modifier = Modifier.width(38.dp),
                                     )
                                 }
                             }
@@ -428,10 +445,9 @@ fun ConnectScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(MusikColors.SurfacePanel)
-                                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(18.dp))
-                                    .padding(14.dp),
+                                    .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(

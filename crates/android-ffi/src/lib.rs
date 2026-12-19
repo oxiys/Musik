@@ -47,7 +47,7 @@ fn build_android_http_client() -> Result<reqwest::Client, String> {
     // `build_mobile_http_builder()` instead of a hard total-body `.timeout(18s)`, so slow-but-
     // active 4G/5G audio chunks and offline downloads are never aborted mid-body!
     build_mobile_http_builder()
-        .user_agent("Musik/0.1.6 (Android)")
+        .user_agent("Musik/0.1.11 (Android)")
         .build()
         .map_err(|e| format!("HTTP client init failed: {e}"))
 }

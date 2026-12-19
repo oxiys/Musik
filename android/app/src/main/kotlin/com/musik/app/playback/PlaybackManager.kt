@@ -941,12 +941,13 @@ class PlaybackManager(
         }
     }
 
-    /** Consolidated prefetch (12s before EOF): resolves URL + warms Chunk 0 in one radio burst. */
+    /** Consolidated prefetch (12s before EOF): skips Chunk-0 warm-up on metered cellular networks to avoid extra LTE tail wakes. */
     private fun maybeWarmNextChunk0() {
         val st = _state.value
         val nextTrack = st.queue.getOrNull(st.currentIndex + 1) ?: return
         if (warmedChunkTrackId == nextTrack.id) return
         if (app?.trackDownloader?.getPlayableOfflineUri(nextTrack.id) != null) return
+        val onMetered = app?.isActiveNetworkMetered() == true
         warmedChunkTrackId = nextTrack.id
         val cachedOnDisk = app?.hasCachedAudioHead(nextTrack.id) == true
         scope.launch(Dispatchers.IO) {
@@ -954,7 +955,7 @@ class PlaybackManager(
                 trackId = nextTrack.id,
                 dataSaver = dataSaver,
                 bypassCache = false,
-                warmChunk0 = !cachedOnDisk,
+                warmChunk0 = !cachedOnDisk && !onMetered,
             )
         }
     }
@@ -963,6 +964,6 @@ class PlaybackManager(
         private const val TAG = "MusikPlayback"
         private const val HISTORY_MIN_MS = 5_000L
         private const val IDLE_DETACH_NO_TRACK_MS = 5_000L
-        private const val IDLE_DETACH_PAUSED_MS = 60_000L
+        private const val IDLE_DETACH_PAUSED_MS = 30_000L
     }
 }

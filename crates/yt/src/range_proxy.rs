@@ -10,7 +10,8 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
-const CHUNK_SIZE: u64 = 512 * 1024; // 512 KiB bounded Range chunks
+const CHUNK_0_SIZE: u64 = 512 * 1024; // 512 KiB fast first-audio warm-up chunk
+const CHUNK_SIZE: u64 = 2 * 1024 * 1024; // 2 MiB subsequent Range chunks (cuts LTE tail-energy wakes)
 const MAX_REGISTERED_STREAMS: usize = 32;
 /// Strictly cap active in-RAM Chunk-0 warm-up buffers (current + prefetched next = <= 1 MiB max).
 const MAX_WARM_BUFFERS: usize = 2;
@@ -163,7 +164,7 @@ impl RangeProxy {
         let chunk0_arc = if let Some(reused) = existing_chunk0 {
             Some(reused)
         } else if warm_chunk0 && let Some(total) = content_length {
-            let chunk_end = (CHUNK_SIZE - 1).min(total.saturating_sub(1));
+            let chunk_end = (CHUNK_0_SIZE - 1).min(total.saturating_sub(1));
             let prefetch = Chunk0Prefetch::new(chunk_end);
             let p_bg = Arc::clone(&prefetch);
             let http = snapshot_http(&self.http);

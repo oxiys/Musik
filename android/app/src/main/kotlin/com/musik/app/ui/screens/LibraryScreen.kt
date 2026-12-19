@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -39,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,9 +64,13 @@ import com.musik.app.ui.TrackMenuContext
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
 import com.musik.app.ui.components.PlaylistCoverArtwork
+import com.musik.app.ui.components.SectionHeader
 import com.musik.app.ui.components.SwipeToDeleteTrackRow
 import com.musik.app.ui.components.TrackRowItem
+import com.musik.app.ui.components.pressScale
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
+import com.musik.app.ui.theme.TABULAR_NUMS
 
 @Composable
 fun LibraryScreen(
@@ -104,7 +112,7 @@ fun LibraryScreen(
         if (subTab == 0) {
             Text(
                 text = stringResource(R.string.library_title),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.headlineLarge,
                 color = MusikColors.Text1,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
@@ -157,36 +165,65 @@ fun LibraryScreen(
                     contentPadding = PaddingValues(top = 2.dp, bottom = bottomPadding + 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Featured Hero Card: Preferiti
+                    // Featured Hero Card: Preferiti with subtle analytical accent glow (zero blur framebuffer)
                     item {
+                        val heroInteraction = remember { MutableInteractionSource() }
+                        val heroShape = RoundedCornerShape(20.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .height(108.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(MusikColors.SurfaceRaised)
-                                .border(1.dp, MusikColors.Stroke, RoundedCornerShape(18.dp))
-                                .clickable { subTab = 1 }
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .height(116.dp)
+                                .pressScale(heroInteraction, 0.98f)
+                                .clip(heroShape)
+                                .background(MusikColors.SurfacePanel)
+                                .drawWithCache {
+                                    val glow = Brush.radialGradient(
+                                        colors = listOf(
+                                            accent.copy(alpha = 0.24f),
+                                            accent.copy(alpha = 0.06f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.88f, size.height * 0.50f),
+                                        radius = size.width * 0.72f,
+                                    )
+                                    onDrawBehind { drawRect(glow) }
+                                }
+                                .border(0.5.dp, MusikColors.AccentBorder, heroShape)
+                                .clickable(
+                                    interactionSource = heroInteraction,
+                                    indication = null,
+                                    onClick = { subTab = 1 },
+                                )
+                                .padding(horizontal = 20.dp, vertical = 16.dp),
                         ) {
                             Column(modifier = Modifier.align(Alignment.CenterStart)) {
                                 Text(
                                     text = stringResource(R.string.favorites_title),
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    style = MaterialTheme.typography.headlineSmall,
                                     color = MusikColors.Text1,
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = stringResource(R.string.songs_count, ui.likedTracks.size),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MusikColors.Text2,
-                                )
+                                Spacer(Modifier.height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(accent.copy(alpha = 0.16f))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.songs_count, ui.likedTracks.size),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = TABULAR_NUMS,
+                                        ),
+                                        color = accent,
+                                    )
+                                }
                             }
                             FannedArtworkStack(
                                 urls = favoriteCovers,
-                                coverSize = 62.dp,
-                                emptyIcon = MusikIcons.HeartOutline,
+                                coverSize = 64.dp,
+                                emptyIcon = MusikIcons.HeartFilled,
                                 modifier = Modifier.align(Alignment.CenterEnd),
                             )
                         }
@@ -231,6 +268,7 @@ fun LibraryScreen(
                                 subtitle = stringResource(R.string.playlists_count, ui.localPlaylists.size),
                                 coverUrls = emptyList(),
                                 emptyIcon = MusikIcons.Add,
+                                accentEmptyIcon = true,
                                 onClick = { createDialogOpen = true },
                                 modifier = Modifier.weight(1f),
                             )
@@ -245,13 +283,11 @@ fun LibraryScreen(
                         }
                     }
 
-                    // Local playlists list underneath Bento grid
+                    // Local playlists list underneath Bento grid (clean borderless rows)
                     item {
-                        Text(
-                            text = stringResource(R.string.your_playlists_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = MusikColors.Text1,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                        SectionHeader(
+                            title = stringResource(R.string.your_playlists_title),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
                         )
                     }
 
@@ -270,19 +306,17 @@ fun LibraryScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MusikColors.SurfaceRaised)
-                                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 8.dp)
+                                    .clip(RoundedCornerShape(MusikRadii.md))
                                     .clickable { onOpenDetail(DetailDestination.LocalPlaylistDest(pl.id)) }
-                                    .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                    .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 PlaylistCoverArtwork(
                                     coverUrls = covers,
                                     contentDescription = pl.name,
-                                    size = 52.dp,
-                                    cornerRadius = 10.dp,
+                                    size = 54.dp,
+                                    cornerRadius = MusikRadii.sm,
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -296,7 +330,7 @@ fun LibraryScreen(
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = stringResource(R.string.songs_count, pl.trackCount),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMS),
                                         color = MusikColors.Text2,
                                     )
                                 }
@@ -304,7 +338,7 @@ fun LibraryScreen(
                                     Icon(
                                         imageVector = MusikIcons.Trash,
                                         contentDescription = stringResource(R.string.delete),
-                                        tint = MusikColors.Danger,
+                                        tint = MusikColors.Text3,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -483,23 +517,32 @@ private fun LibraryBentoTile(
     coverUrls: List<String>,
     emptyIcon: ImageVector,
     dashedPlaceholder: Boolean = false,
+    accentEmptyIcon: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = modifier
-            .height(114.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MusikColors.SurfaceRaised)
-            .border(1.dp, MusikColors.Stroke, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .height(118.dp)
+            .pressScale(interaction, 0.965f)
+            .clip(shape)
+            .background(MusikColors.SurfacePanel)
+            .border(0.5.dp, MusikColors.Stroke, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(14.dp),
     ) {
         FannedArtworkStack(
             urls = coverUrls,
-            coverSize = 36.dp,
+            coverSize = 38.dp,
             emptyIcon = emptyIcon,
             dashedPlaceholder = dashedPlaceholder,
+            accentEmptyIcon = accentEmptyIcon,
             modifier = Modifier.align(Alignment.TopEnd),
         )
         Column(modifier = Modifier.align(Alignment.BottomStart)) {
@@ -510,9 +553,10 @@ private fun LibraryBentoTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMS),
                 color = MusikColors.Text2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -527,6 +571,7 @@ private fun FannedArtworkStack(
     coverSize: Dp,
     emptyIcon: ImageVector,
     dashedPlaceholder: Boolean = false,
+    accentEmptyIcon: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (urls.isEmpty()) {
@@ -551,19 +596,19 @@ private fun FannedArtworkStack(
                 )
             }
         } else {
+            val accent = MaterialTheme.colorScheme.primary
             Box(
                 modifier = modifier
                     .size(coverSize)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MusikColors.Surface1)
-                    .border(1.dp, MusikColors.Stroke, RoundedCornerShape(10.dp)),
+                    .clip(if (accentEmptyIcon) CircleShape else RoundedCornerShape(MusikRadii.sm))
+                    .background(if (accentEmptyIcon) MusikColors.AccentSoft else MusikColors.Surface1),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = emptyIcon,
                     contentDescription = null,
-                    tint = MusikColors.Text3,
-                    modifier = Modifier.size(coverSize * 0.45f),
+                    tint = if (accentEmptyIcon) accent else MusikColors.Text3,
+                    modifier = Modifier.size(coverSize * 0.48f),
                 )
             }
         }
@@ -588,13 +633,13 @@ private fun FannedArtworkStack(
                 url = url,
                 contentDescription = null,
                 decodePx = 140,
-                shape = RoundedCornerShape(7.dp),
+                shape = RoundedCornerShape(MusikRadii.xs),
                 modifier = Modifier
                     .zIndex((idx + 1).toFloat())
                     .offset(x = xOff)
                     .size(coverSize)
                     .graphicsLayer(rotationZ = rotationDeg)
-                    .border(1.dp, MusikColors.BgBase.copy(alpha = 0.85f), RoundedCornerShape(7.dp)),
+                    .border(1.dp, MusikColors.BgBase.copy(alpha = 0.85f), RoundedCornerShape(MusikRadii.xs)),
             )
         }
     }
@@ -603,40 +648,66 @@ private fun FannedArtworkStack(
 @Composable
 fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val playInteraction = remember { MutableInteractionSource() }
+    val shuffleInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .height(48.dp)
+                .pressScale(playInteraction, 0.96f)
+                .clip(RoundedCornerShape(14.dp))
                 .background(accent)
-                .clickable(onClick = onPlay)
-                .padding(vertical = 11.dp),
+                .clickable(
+                    interactionSource = playInteraction,
+                    indication = null,
+                    onClick = onPlay,
+                ),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(MusikIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.play), color = Color.White, fontWeight = FontWeight.Bold)
+            Icon(
+                MusikIcons.Play,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier
+                    .size(18.dp)
+                    .offset(x = 1.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                stringResource(R.string.play),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
         }
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .height(48.dp)
+                .pressScale(shuffleInteraction, 0.96f)
+                .clip(RoundedCornerShape(14.dp))
                 .background(MusikColors.SurfaceRaised)
-                .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(12.dp))
-                .clickable(onClick = onShuffle)
-                .padding(vertical = 11.dp),
+                .clickable(
+                    interactionSource = shuffleInteraction,
+                    indication = null,
+                    onClick = onShuffle,
+                ),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(MusikIcons.Shuffle, contentDescription = null, tint = MusikColors.Text1, modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.shuffle), color = MusikColors.Text1, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                stringResource(R.string.shuffle),
+                style = MaterialTheme.typography.labelLarge,
+                color = MusikColors.Text1,
+            )
         }
     }
 }

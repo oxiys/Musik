@@ -4,11 +4,9 @@ import androidx.compose.ui.res.stringResource
 import com.musik.app.R
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +31,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -51,6 +52,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +64,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -82,6 +86,8 @@ import com.musik.app.data.ShelfItemUi
 import com.musik.app.data.Track
 import com.musik.app.data.formatDurationSec
 import com.musik.app.ui.theme.MusikColors
+import com.musik.app.ui.theme.MusikRadii
+import com.musik.app.ui.theme.TABULAR_NUMS
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -100,6 +106,171 @@ fun Modifier.slowMarquee(): Modifier = basicMarquee(
 )
 
 /**
+ * GPU-only tactile press feedback (RenderThread scale, zero idle CPU, zero layout pass).
+ */
+@Composable
+fun Modifier.pressScale(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.96f,
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "pressScale",
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Reusable editorial section header with tight tracking and optional muted subtitle.
+ */
+@Composable
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MusikColors.Text1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MusikColors.Text2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Static zero-CPU tonal skeleton blocks (no infinite shimmer loop -> 0% GPU/battery drain on LTPO).
+ */
+@Composable
+fun SkeletonTrackRow(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(50.dp)
+                .clip(RoundedCornerShape(MusikRadii.sm))
+                .background(MusikColors.SurfaceRaised),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.62f)
+                    .height(13.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MusikColors.SurfaceRaised),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.38f)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(MusikColors.Surface1),
+            )
+        }
+    }
+}
+
+@Composable
+fun HomeLoadingSkeleton(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .width(148.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MusikColors.SurfaceRaised),
+            )
+            repeat(3) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    repeat(2) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(MusikRadii.md))
+                                .background(MusikColors.SurfaceRaised),
+                        )
+                    }
+                }
+            }
+        }
+        repeat(2) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .width(164.dp)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MusikColors.SurfaceRaised),
+                )
+                LazyRow(
+                    userScrollEnabled = false,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(3) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(138.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MusikColors.SurfaceRaised),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(104.dp)
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MusikColors.SurfaceRaised),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(68.dp)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(MusikColors.Surface1),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Low-RAM right-sized AsyncImage: explicitly tells Coil the exact pixel target so bitmaps
  * stay tiny (e.g. 96px for rows, 200px for cards, 360px for Now Playing).
  */
@@ -109,7 +280,8 @@ fun MusikArtwork(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     decodePx: Int = 200,
-    shape: RoundedCornerShape = RoundedCornerShape(10.dp),
+    shape: Shape = RoundedCornerShape(MusikRadii.sm),
+    showBorder: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val req = remember(url, decodePx) {
@@ -122,7 +294,9 @@ fun MusikArtwork(
         modifier = modifier
             .clip(shape)
             .background(MusikColors.SurfaceRaised)
-            .border(1.dp, MusikColors.Stroke, shape),
+            .then(
+                if (showBorder) Modifier.border(0.5.dp, MusikColors.Stroke, shape) else Modifier,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (url.isNotBlank()) {
@@ -152,7 +326,7 @@ fun PlaylistCoverArtwork(
     coverUrls: List<String>,
     contentDescription: String?,
     size: Dp,
-    cornerRadius: Dp = 10.dp,
+    cornerRadius: Dp = MusikRadii.sm,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -163,8 +337,7 @@ fun PlaylistCoverArtwork(
                 modifier = modifier
                     .size(size)
                     .clip(shape)
-                    .background(MusikColors.SurfaceRaised)
-                    .border(1.dp, MusikColors.Stroke, shape),
+                    .background(MusikColors.SurfaceRaised),
             ) {
                 for (row in 0..1) {
                     Row(
@@ -207,8 +380,7 @@ fun PlaylistCoverArtwork(
                 modifier = modifier
                     .size(size)
                     .clip(shape)
-                    .background(MusikColors.Surface1)
-                    .border(1.dp, MusikColors.Stroke, shape),
+                    .background(MusikColors.Surface1),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -230,13 +402,17 @@ fun MediaCard(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val shape = if (item.isArtist) CircleShape else RoundedCornerShape(14.dp)
+    val artShape: Shape = if (item.isArtist) CircleShape else RoundedCornerShape(14.dp)
     val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .width(142.dp)
+            .width(146.dp)
+            .pressScale(interaction, 0.97f)
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 onClick = onClick,
                 onLongClick = if (onLongClick != null) {
                     {
@@ -253,12 +429,10 @@ fun MediaCard(
             url = item.thumb,
             contentDescription = item.title,
             decodePx = 220,
-            shape = if (item.isArtist) RoundedCornerShape(71.dp) else RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .size(134.dp)
-                .clip(shape),
+            shape = artShape,
+            modifier = Modifier.size(138.dp),
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = item.title,
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
@@ -266,9 +440,10 @@ fun MediaCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.height(1.dp))
         Text(
             text = if (item.isArtist && item.subtitle.isBlank()) stringResource(R.string.artist_label) else item.subtitle,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodySmall,
             color = MusikColors.Text2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -299,15 +474,11 @@ fun TrackRowItem(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val haptic = LocalHapticFeedback.current
-    val bg by animateColorAsState(
-        targetValue = if (isPlaying) accent.copy(alpha = 0.16f) else Color.Transparent,
-        animationSpec = tween(200),
-        label = "rowBg",
-    )
+    val bg = if (isPlaying) accent.copy(alpha = 0.12f) else Color.Transparent
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(MusikRadii.md))
             .background(bg)
             .combinedClickable(
                 onClick = onPlay,
@@ -323,13 +494,26 @@ fun TrackRowItem(
             .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MusikArtwork(
-            url = track.sizedThumb(112),
-            contentDescription = track.title,
-            decodePx = 112,
-            shape = RoundedCornerShape(9.dp),
-            modifier = Modifier.size(48.dp),
-        )
+        Box {
+            MusikArtwork(
+                url = track.sizedThumb(112),
+                contentDescription = track.title,
+                decodePx = 112,
+                shape = RoundedCornerShape(MusikRadii.sm),
+                modifier = Modifier.size(50.dp),
+            )
+            if (isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .border(1.5.dp, MusikColors.BgBase, CircleShape),
+                )
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -364,7 +548,7 @@ fun TrackRowItem(
                 }
                 Text(
                     text = sub,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMS),
                     color = MusikColors.Text2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -373,7 +557,7 @@ fun TrackRowItem(
         }
         if (isDownloading) {
             Box(
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(36.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(
@@ -383,7 +567,7 @@ fun TrackRowItem(
                 )
             }
         } else if (onMore == null && onToggleDownload != null) {
-            IconButton(onClick = onToggleDownload, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onToggleDownload, modifier = Modifier.size(38.dp)) {
                 Icon(
                     imageVector = if (isDownloaded) MusikIcons.Check else MusikIcons.Download,
                     contentDescription = stringResource(
@@ -394,16 +578,16 @@ fun TrackRowItem(
                 )
             }
         }
-        IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onToggleLike, modifier = Modifier.size(38.dp)) {
             Icon(
                 imageVector = if (isLiked) MusikIcons.HeartFilled else MusikIcons.HeartOutline,
                 contentDescription = stringResource(R.string.like),
-                tint = if (isLiked) accent else MusikColors.Text2,
-                modifier = Modifier.size(18.5.dp),
+                tint = if (isLiked) accent else MusikColors.Text3,
+                modifier = Modifier.size(18.dp),
             )
         }
         if (onMore != null) {
-            IconButton(onClick = onMore, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onMore, modifier = Modifier.size(38.dp)) {
                 Icon(
                     imageVector = MusikIcons.MoreVert,
                     contentDescription = stringResource(R.string.more_options),
@@ -412,7 +596,7 @@ fun TrackRowItem(
                 )
             }
         } else if (onRadio != null) {
-            IconButton(onClick = onRadio, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onRadio, modifier = Modifier.size(38.dp)) {
                 Icon(
                     imageVector = MusikIcons.Radio,
                     contentDescription = stringResource(R.string.start_radio),
@@ -535,9 +719,9 @@ data class NavTabItem(
 )
 
 /**
- * MP3-style magnified Bottom Navigation Bar:
- * Active item smoothly scales up (icon + ExtraBold typography + soft accent pill),
- * inactive items gently recede — clean rounded highlight with NO left vertical bar.
+ * Lightweight Bottom Navigation Bar:
+ * Pure RenderThread `graphicsLayer` transitions (zero Dp layout animation per tab switch),
+ * sleek Material 3 / Zen-inspired capsule indicator above crisp uniform labels.
  */
 @Composable
 fun Mp3BottomNavBar(
@@ -550,7 +734,7 @@ fun Mp3BottomNavBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MusikColors.SurfacePanel)
+            .background(MusikColors.SurfaceBar)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -567,92 +751,101 @@ fun Mp3BottomNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { tab ->
-            val selected = tab.id == selectedId
-            val scale by animateFloatAsState(
-                targetValue = if (selected) 1.12f else 0.94f,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-                label = "navScale",
-            )
-            val alpha by animateFloatAsState(
-                targetValue = if (selected) 1f else 0.60f,
-                animationSpec = tween(200),
-                label = "navAlpha",
-            )
-            val iconSize by animateDpAsState(
-                targetValue = if (selected) 24.dp else 20.dp,
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                label = "navIconSize",
-            )
-            val pillBg by animateColorAsState(
-                targetValue = if (selected) accent.copy(alpha = 0.18f) else Color.Transparent,
-                animationSpec = tween(200),
-                label = "navBg",
-            )
+                val selected = tab.id == selectedId
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.06f else 1.0f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    label = "navScale",
+                )
+                val indicatorScale by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0.7f,
+                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                    label = "navPillScale",
+                )
+                val indicatorAlpha by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0f,
+                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                    label = "navPillAlpha",
+                )
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 3.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(pillBg)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { onSelect(tab.id) },
-                    )
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .alpha(alpha),
+                        .weight(1f)
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(MusikRadii.md))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelect(tab.id) },
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Box {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) accent else MusikColors.Text2,
-                            modifier = Modifier.size(iconSize),
+                    Box(
+                        modifier = Modifier
+                            .width(50.dp)
+                            .height(28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    scaleX = indicatorScale
+                                    alpha = indicatorAlpha
+                                }
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.16f)),
                         )
-                        if (tab.badgeDot) {
-                            Box(
+                        Box {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) accent else MusikColors.Text2,
                                 modifier = Modifier
-                                    .size(7.dp)
-                                    .align(Alignment.TopEnd)
-                                    .clip(CircleShape)
-                                    .background(MusikColors.Green),
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
                             )
+                            if (tab.badgeDot) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(MusikColors.Green),
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = tab.label,
-                        fontSize = if (selected) 11.5.sp else 10.5.sp,
-                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                        color = if (selected) MusikColors.Text1 else MusikColors.Text2,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (selected) MusikColors.Text1 else MusikColors.Text3,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-        }
     }
 }
 
 /**
- * Floating Apple-style Mini-Player pill sitting cleanly above the Bottom Nav Bar.
- * Supports smooth horizontal swipe gestures: swipe left -> next track, swipe right -> previous track.
+ * Floating concentric-radius Mini-Player capsule docked cleanly above the Bottom Nav Bar.
+ * Reads drag offset strictly inside `graphicsLayer` / `derivedStateOf` so horizontal swipes
+ * never trigger full-card recompositions per drag frame.
  */
 @Composable
 fun FloatingMiniPlayer(
@@ -675,21 +868,26 @@ fun FloatingMiniPlayer(
     val thresholdPx = with(density) { 54.dp.toPx() }
     val maxShiftPx = with(density) { 64.dp.toPx() }
 
-    val shiftRatio = (abs(dragOffsetPx.value) / thresholdPx).coerceIn(0f, 1f)
-    val swipingLeft = dragOffsetPx.value < -6f
-    val swipingRight = dragOffsetPx.value > 6f
+    val swipingLeft by remember(track.id) { derivedStateOf { dragOffsetPx.value < -6f } }
+    val swipingRight by remember(track.id) { derivedStateOf { dragOffsetPx.value > 6f } }
+    val crossedThreshold by remember(track.id) {
+        derivedStateOf { abs(dragOffsetPx.value) >= thresholdPx }
+    }
+    val cardInteraction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(18.dp)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MusikColors.SurfaceGlass.copy(alpha = 0.96f))
-            .border(1.dp, MusikColors.StrokeStrong, RoundedCornerShape(16.dp))
+            .pressScale(cardInteraction, 0.985f)
+            .clip(shape)
+            .background(MusikColors.SurfaceGlass.copy(alpha = 0.97f))
+            .border(0.5.dp, MusikColors.StrokeStrong, shape)
             .pointerInput(track.id) {
-                var crossedThreshold = false
+                var crossed = false
                 detectHorizontalDragGestures(
-                    onDragStart = { crossedThreshold = false },
+                    onDragStart = { crossed = false },
                     onDragEnd = {
                         val finalOffset = dragOffsetPx.value
                         when {
@@ -700,7 +898,7 @@ fun FloatingMiniPlayer(
                             dragOffsetPx.animateTo(
                                 targetValue = 0f,
                                 animationSpec = spring(
-                                    dampingRatio = 0.72f,
+                                    dampingRatio = 0.76f,
                                     stiffness = Spring.StiffnessMedium,
                                 ),
                             )
@@ -711,7 +909,7 @@ fun FloatingMiniPlayer(
                             dragOffsetPx.animateTo(
                                 targetValue = 0f,
                                 animationSpec = spring(
-                                    dampingRatio = 0.76f,
+                                    dampingRatio = 0.78f,
                                     stiffness = Spring.StiffnessMedium,
                                 ),
                             )
@@ -722,124 +920,152 @@ fun FloatingMiniPlayer(
                         val nextVal = (dragOffsetPx.value + dragAmount * 0.65f)
                             .coerceIn(-maxShiftPx * 1.4f, maxShiftPx * 1.4f)
                         val nowCrossed = abs(nextVal) >= thresholdPx
-                        if (nowCrossed && !crossedThreshold) {
+                        if (nowCrossed && !crossed) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        crossedThreshold = nowCrossed
+                        crossed = nowCrossed
                         scope.launch { dragOffsetPx.snapTo(nextVal) }
                     },
                 )
             }
-            .clickable(onClick = onOpenNowPlaying),
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClick = onOpenNowPlaying,
+            ),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle directional skip cue peeking behind the sliding track info
-            if (swipingRight) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 16.dp)
-                        .alpha(shiftRatio),
-                ) {
-                    Icon(
-                        imageVector = MusikIcons.Previous,
-                        contentDescription = stringResource(R.string.previous),
-                        tint = if (shiftRatio >= 0.99f) accent else MusikColors.Text2,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            if (swipingLeft) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 94.dp)
-                        .alpha(shiftRatio),
-                ) {
-                    Icon(
-                        imageVector = MusikIcons.Next,
-                        contentDescription = stringResource(R.string.next),
-                        tint = if (shiftRatio >= 0.99f) accent else MusikColors.Text2,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+        // Subtle 0.5dp top specular rim highlight (single draw rect, zero GPU blur)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(0.75f)
+                .height(0.5.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.5f to Color.White.copy(alpha = 0.20f),
+                        1f to Color.Transparent,
+                    ),
+                ),
+        )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (swipingRight) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 16.dp)
+                            .graphicsLayer {
+                                alpha = (abs(dragOffsetPx.value) / thresholdPx).coerceIn(0f, 1f)
+                            },
+                    ) {
+                        Icon(
+                            imageVector = MusikIcons.Previous,
+                            contentDescription = stringResource(R.string.previous),
+                            tint = if (crossedThreshold) accent else MusikColors.Text2,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (swipingLeft) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 96.dp)
+                            .graphicsLayer {
+                                alpha = (abs(dragOffsetPx.value) / thresholdPx).coerceIn(0f, 1f)
+                            },
+                    ) {
+                        Icon(
+                            imageVector = MusikIcons.Next,
+                            contentDescription = stringResource(R.string.next),
+                            tint = if (crossedThreshold) accent else MusikColors.Text2,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer {
-                            translationX = (dragOffsetPx.value * 0.65f).coerceIn(-maxShiftPx, maxShiftPx)
-                            alpha = 1f - shiftRatio * 0.25f
-                        },
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MusikArtwork(
-                        url = track.sizedThumb(112),
-                        contentDescription = track.title,
-                        decodePx = 112,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(44.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MusikColors.Text1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                val shift = dragOffsetPx.value
+                                val ratio = (abs(shift) / thresholdPx).coerceIn(0f, 1f)
+                                translationX = (shift * 0.65f).coerceIn(-maxShiftPx, maxShiftPx)
+                                alpha = 1f - ratio * 0.25f
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MusikArtwork(
+                            url = track.sizedThumb(112),
+                            contentDescription = track.title,
+                            decodePx = 112,
+                            shape = RoundedCornerShape(MusikRadii.sm),
+                            modifier = Modifier.size(44.dp),
                         )
-                        Text(
-                            text = artistLabel(track),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MusikColors.Text2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Spacer(Modifier.width(11.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MusikColors.Text1,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = artistLabel(track),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MusikColors.Text2,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                }
-                IconButton(onClick = onTogglePlay, modifier = Modifier.size(40.dp)) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            color = accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    } else {
+                    IconButton(onClick = onTogglePlay, modifier = Modifier.size(42.dp)) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) MusikIcons.Pause else MusikIcons.Play,
+                                contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                                tint = MusikColors.Text1,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .then(if (!isPlaying) Modifier.offset(x = 1.dp) else Modifier),
+                            )
+                        }
+                    }
+                    IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
                         Icon(
-                            imageVector = if (isPlaying) MusikIcons.Pause else MusikIcons.Play,
-                            contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                            tint = MusikColors.Text1,
-                            modifier = Modifier.size(22.dp),
+                            imageVector = MusikIcons.Next,
+                            contentDescription = stringResource(R.string.next),
+                            tint = MusikColors.Text2,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
-                }
-                IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
-                    Icon(
-                        imageVector = MusikIcons.Next,
-                        contentDescription = stringResource(R.string.next),
-                        tint = MusikColors.Text2,
-                        modifier = Modifier.size(20.dp),
-                    )
                 }
             }
+            MiniPlayerProgressBar(
+                durMs = durMs,
+                positionMsFlow = positionMsFlow,
+                accent = accent,
+            )
         }
-        MiniPlayerProgressBar(
-            durMs = durMs,
-            positionMsFlow = positionMsFlow,
-            accent = accent,
-        )
     }
 }
 
-/** Isolated leaf composable collecting `positionMsFlow` so the mini-player card never recomposes on ticks. */
+/** Isolated leaf composable collecting `positionMsFlow` using GPU `scaleX` (zero relayout on ticks). */
 @Composable
 private fun MiniPlayerProgressBar(
     durMs: Long,
@@ -851,24 +1077,29 @@ private fun MiniPlayerProgressBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(2.5.dp)
+            .padding(horizontal = 10.dp)
+            .padding(bottom = 3.dp)
+            .height(2.dp)
+            .clip(CircleShape)
             .background(MusikColors.Surface2),
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(progress)
-                .height(2.5.dp)
+                .fillMaxWidth()
+                .height(2.dp)
+                .graphicsLayer {
+                    scaleX = progress
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
                 .background(accent),
         )
     }
 }
 
 /**
- * MP3 / iPod telescopic synchronized karaoke lyrics list:
- * - Active line smoothly magnifies (28sp ExtraBold) with a soft rounded accent glow (NO left bar)
- * - Adjacent lines bridge the scale (19sp SemiBold)
- * - Distant & already-sung lines recede softly (16sp Medium)
- * - Smooth animated scroll centering on the active line + tap any line to seek.
+ * Synchronized karaoke lyrics list optimized for 1–120 Hz LTPO OLED:
+ * Uses fixed text size + RenderThread `graphicsLayer` scale/alpha so advancing lines never
+ * triggers text re-measurement, glyph cache churn, or LazyColumn relayout.
  */
 @Composable
 fun Mp3SyncedLyricsList(
@@ -892,38 +1123,33 @@ fun Mp3SyncedLyricsList(
         state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(top = topPadding, bottom = 220.dp, start = 16.dp, end = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(lines, key = { idx, line -> "$idx-${line.startMs}" }) { idx, line ->
             val isActive = activeIndex >= 0 && idx == activeIndex
             val isPast = activeIndex >= 0 && idx < activeIndex
             val dist = if (activeIndex < 0) 1 else abs(idx - activeIndex) + if (isPast) 1 else 0
 
-            val fontSizeSp by animateFloatAsState(
+            val lineScale by animateFloatAsState(
                 targetValue = when {
-                    isActive -> 27.5f
-                    dist == 1 -> 19.5f
-                    else -> 16f
+                    isActive -> 1.0f
+                    dist == 1 -> 0.86f
+                    else -> 0.78f
                 },
-                animationSpec = tween(250, easing = FastOutSlowInEasing),
-                label = "lyricSize",
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                label = "lyricScale",
             )
             val textAlpha by animateFloatAsState(
                 targetValue = when {
                     isActive -> 1f
                     activeIndex < 0 -> 0.72f
-                    isPast -> if (dist <= 2) 0.45f else 0.28f
-                    dist == 1 -> 0.78f
-                    dist == 2 -> 0.56f
-                    else -> 0.36f
+                    isPast -> if (dist <= 2) 0.42f else 0.25f
+                    dist == 1 -> 0.72f
+                    dist == 2 -> 0.50f
+                    else -> 0.30f
                 },
-                animationSpec = tween(240),
+                animationSpec = tween(220),
                 label = "lyricAlpha",
-            )
-            val vertPad by animateDpAsState(
-                targetValue = if (isActive) 13.dp else 6.dp,
-                animationSpec = tween(240, easing = FastOutSlowInEasing),
-                label = "lyricPad",
             )
             val labelText = if (line.text.isBlank() || line.text == "♪") "•  •  •" else line.text
 
@@ -931,37 +1157,23 @@ fun Mp3SyncedLyricsList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isActive) {
-                            Brush.horizontalGradient(
-                                listOf(
-                                    accent.copy(alpha = 0.22f),
-                                    accent.copy(alpha = 0.06f),
-                                ),
-                            )
-                        } else {
-                            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                        },
-                    )
-                    .border(
-                        width = if (isActive) 1.dp else 0.dp,
-                        color = if (isActive) accent.copy(alpha = 0.36f) else Color.Transparent,
-                        shape = RoundedCornerShape(14.dp),
-                    )
+                    .background(if (isActive) accent.copy(alpha = 0.14f) else Color.Transparent)
                     .clickable { onSeekMs(line.startMs) }
-                    .padding(horizontal = 14.dp, vertical = vertPad),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Text(
                     text = labelText,
-                    fontSize = fontSizeSp.sp,
-                    lineHeight = (fontSizeSp * 1.24f).sp,
-                    fontWeight = when {
-                        isActive -> FontWeight.ExtraBold
-                        dist == 1 -> FontWeight.SemiBold
-                        else -> FontWeight.Medium
+                    fontSize = 24.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    letterSpacing = (-0.45).sp,
+                    color = MusikColors.Text1,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = lineScale
+                        scaleY = lineScale
+                        alpha = textAlpha
+                        transformOrigin = TransformOrigin(0f, 0.5f)
                     },
-                    letterSpacing = if (isActive) (-0.55).sp else (-0.15).sp,
-                    color = MusikColors.Text1.copy(alpha = textAlpha),
                 )
             }
         }
