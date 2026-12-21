@@ -19,6 +19,8 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.musik.app.connect.isLoopbackHost
+import com.musik.app.connect.isPrivateLanHost
 import com.musik.app.core.MusikNative
 import com.musik.app.data.AppUpdater
 import com.musik.app.data.MusikRepository
@@ -123,7 +125,7 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
         }.getOrDefault(false)
     }
 
-    val sharedHttpClient: OkHttpClient by lazy {
+    private val baseHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -133,19 +135,66 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
             .build()
     }
 
+    /** Public internet client (Coil): strictly rejects cleartext HTTP. */
+    val sharedHttpClient: OkHttpClient by lazy {
+        baseHttpClient.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                if (!req.url.isHttps) {
+                    throw IOException("Cleartext HTTP blocked for public host: ${req.url.host}")
+                }
+                chain.proceed(req)
+            }
+            .build()
+    }
+
     /**
      * Loopback-safe OkHttpClient bypassing system/VPN proxies for `127.0.0.1` (`RangeProxy`)
-     * with generous read timeout for full-track offline downloads on slower cellular links.
+     * while blocking cleartext HTTP for all non-loopback hosts.
      */
     val loopbackSafeHttpClient: OkHttpClient by lazy {
-        sharedHttpClient.newBuilder()
+        baseHttpClient.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                if (!req.url.isHttps && !isLoopbackHost(req.url.host)) {
+                    throw IOException("Cleartext HTTP blocked for non-loopback host: ${req.url.host}")
+                }
+                chain.proceed(req)
+            }
             .proxySelector(
                 object : ProxySelector() {
                     override fun select(uri: URI?): List<Proxy> {
                         val host = uri?.host.orEmpty()
-                        return if (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+                        return if (isLoopbackHost(host)) {
+                            listOf(Proxy.NO_PROXY)
+                        } else {
+                            ProxySelector.getDefault().select(uri)
+                        }
+                    }
+
+                    override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) = Unit
+                },
+            )
+            .build()
+    }
+
+    /** Musik Connect client: permits cleartext `ws://` / `http://` strictly on private LAN or loopback. */
+    val lanHttpClient: OkHttpClient by lazy {
+        baseHttpClient.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                if (!req.url.isHttps && !isPrivateLanHost(req.url.host)) {
+                    throw IOException("Cleartext traffic blocked outside local network: ${req.url.host}")
+                }
+                chain.proceed(req)
+            }
+            .proxySelector(
+                object : ProxySelector() {
+                    override fun select(uri: URI?): List<Proxy> {
+                        val host = uri?.host.orEmpty()
+                        return if (isPrivateLanHost(host)) {
                             listOf(Proxy.NO_PROXY)
                         } else {
                             ProxySelector.getDefault().select(uri)
@@ -174,7 +223,7 @@ class MusikApplication : Application(), SingletonImageLoader.Factory {
                         if (prev != -1L && prev != handle) {
                             Log.i("MusikApp", "Active network changed ($prev -> $handle); resetting HTTP pools")
                             ioScope.launch {
-                                runCatching { sharedHttpClient.connectionPool.evictAll() }
+                                runCatching { baseHttpClient.connectionPool.evictAll() }
                                 MusikNative.resetNetworkIfReady()
                             }
                         }

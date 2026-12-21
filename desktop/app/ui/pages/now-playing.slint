@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppUi, LyricsState, NowPlaying } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { GlassPanel, IconButton, PillButton } from "../components/glass-panel.slint";
 import { AppleIcon } from "../components/icons.slint";
 import { MiniEqBars } from "../components/eq-bars.slint";
@@ -173,7 +174,7 @@ export component NowPlayingPage inherits Rectangle {
 
                 PillButton {
                     y: (parent.height - self.height) / 2;
-                    label: AppUi.focus-mode ? "Esci Focus" : "Focus";
+                    label: AppUi.focus-mode ? I18n.np-exit-focus : I18n.np-focus;
                     icon: AppUi.focus-mode ? "collapse" : "expand";
                     selected: AppUi.focus-mode;
                     clicked => { AppUi.focus-mode = !AppUi.focus-mode; }
@@ -225,13 +226,13 @@ export component NowPlayingPage inherits Rectangle {
                         alignment: start;
 
                         PillButton {
-                            label: "Testi";
+                            label: I18n.np-lyrics-tab;
                             icon: "lyrics";
                             selected: root.right-tab == 0;
                             clicked => { root.right-tab = 0; }
                         }
                         PillButton {
-                            label: "Prossimi brani (\{AppUi.queue-items.length})";
+                            label: "\{I18n.np-up-next} (\{AppUi.queue-items.length})";
                             icon: "queue";
                             selected: root.right-tab == 1;
                             clicked => { root.right-tab = 1; }
@@ -262,8 +263,8 @@ export component NowPlayingPage inherits Rectangle {
 
                 if root.right-tab == 0 && LyricsState.provider != "" : Text {
                     text: LyricsState.kind == "synced"
-                        ? "Testi sincronizzati · \{LyricsState.provider}"
-                        : "Testo non sincronizzato · \{LyricsState.provider}";
+                        ? "\{I18n.lyrics-synced-prefix} · \{LyricsState.provider}"
+                        : "\{I18n.lyrics-plain-none} · \{LyricsState.provider}";
                     font-family: Theme.font-sans;
                     font-size: Theme.caption;
                     color: Theme.text-3;
@@ -287,7 +288,7 @@ export component NowPlayingPage inherits Rectangle {
                         vertical-stretch: 1;
                         alignment: center;
                         Text {
-                            text: "La coda è vuota";
+                            text: I18n.queue-empty;
                             font-family: Theme.font-sans;
                             font-size: Theme.body;
                             color: Theme.text-3;
@@ -301,7 +302,7 @@ export component NowPlayingPage inherits Rectangle {
                             spacing: 2px;
 
                             if idx == AppUi.queue-radio-start && idx > 0 : Text {
-                                text: "DALLA RADIO";
+                                text: I18n.queue-from-radio;
                                 font-family: Theme.font-sans;
                                 font-size: 11px;
                                 font-weight: 700;

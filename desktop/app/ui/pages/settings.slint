@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppUi, LyricsState, NowPlaying, SettingsState } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { GlassPanel, PillButton, PrimaryButton } from "../components/glass-panel.slint";
 import { GlassSlider, GlassSwitch } from "../components/controls.slint";
 
@@ -82,7 +83,7 @@ export component SettingsPage inherits Rectangle {
             alignment: start;
 
             Text {
-                text: "Impostazioni";
+                text: I18n.st-title;
                 font-family: Theme.font-sans;
                 font-size: Theme.title;
                 font-weight: 800;
@@ -101,7 +102,7 @@ export component SettingsPage inherits Rectangle {
                         spacing: Theme.sp-3;
 
                         Text {
-                            text: "Musik Connect · Telecomando telefono";
+                            text: I18n.st-connect-title;
                             font-family: Theme.font-sans;
                             font-size: Theme.subtitle;
                             font-weight: 700;
@@ -153,8 +154,8 @@ export component SettingsPage inherits Rectangle {
                     }
 
                     SettingRow {
-                        label: "Abilita Musik Connect su Wi-Fi locale";
-                        description: "Controlla riproduzione, volume, cerca brani, coda e testi sincronizzati dal telefono (nessun account o cloud).";
+                        label: I18n.st-connect-enable;
+                        description: I18n.st-connect-desc;
                         GlassSwitch {
                             checked: SettingsState.remote-enabled;
                             toggled(v) => { SettingsState.apply-remote-enabled(v); }
@@ -196,7 +197,7 @@ export component SettingsPage inherits Rectangle {
                             spacing: Theme.sp-2;
 
                             Text {
-                                text: "Inquadra il QR dal telefono";
+                                text: I18n.st-connect-scan-title;
                                 font-family: Theme.font-sans;
                                 font-size: 15px;
                                 font-weight: 700;
@@ -204,7 +205,7 @@ export component SettingsPage inherits Rectangle {
                             }
 
                             Text {
-                                text: "Collega lo smartphone allo stesso Wi-Fi del PC e scansiona il codice con la fotocamera. Su Android/Chrome puoi toccare \"Aggiungi a schermata Home\" per usarla come app.";
+                                text: I18n.st-connect-scan-desc;
                                 font-family: Theme.font-sans;
                                 font-size: Theme.caption;
                                 color: Theme.text-2;
@@ -239,12 +240,12 @@ export component SettingsPage inherits Rectangle {
                                 alignment: start;
 
                                 PrimaryButton {
-                                    label: "Copia link";
+                                    label: I18n.st-connect-copy;
                                     icon: "link";
                                     clicked => { SettingsState.copy-remote-url(); }
                                 }
                                 PillButton {
-                                    label: "Rigenera QR";
+                                    label: I18n.st-connect-regen;
                                     icon: "refresh";
                                     clicked => { SettingsState.regenerate-remote-token(); }
                                 }
@@ -261,7 +262,7 @@ export component SettingsPage inherits Rectangle {
                     spacing: Theme.sp-4;
 
                     Text {
-                        text: "Aspetto e vetro";
+                        text: I18n.st-appearance-title;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -269,24 +270,37 @@ export component SettingsPage inherits Rectangle {
                     }
 
                     SettingRow {
-                        label: "Tema";
-                        description: "Segui Windows 11 oppure forza tema scuro o chiaro.";
+                        label: I18n.st-language;
+                        description: I18n.st-language-desc;
                         HorizontalLayout {
                             spacing: Theme.sp-2;
-                            PillButton { label: "Sistema"; selected: SettingsState.theme-mode == 0; clicked => { SettingsState.apply-theme-mode(0); } }
-                            PillButton { label: "Scuro"; selected: SettingsState.theme-mode == 1; clicked => { SettingsState.apply-theme-mode(1); } }
-                            PillButton { label: "Chiaro"; selected: SettingsState.theme-mode == 2; clicked => { SettingsState.apply-theme-mode(2); } }
+                            PillButton { label: I18n.st-system; selected: SettingsState.language-mode == 0; clicked => { SettingsState.apply-language-mode(0); } }
+                            PillButton { label: "English"; selected: SettingsState.language-mode == 1; clicked => { SettingsState.apply-language-mode(1); } }
+                            PillButton { label: "Italiano"; selected: SettingsState.language-mode == 2; clicked => { SettingsState.apply-language-mode(2); } }
                         }
                     }
 
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Colore accento";
-                        description: "Dinamico dalla copertina attiva, viola-magenta Musik o accento di Windows.";
+                        label: I18n.st-theme;
+                        description: I18n.st-theme-desc;
                         HorizontalLayout {
                             spacing: Theme.sp-2;
-                            PillButton { label: "Dinamico"; selected: SettingsState.accent-mode == 0; clicked => { SettingsState.apply-accent-mode(0); } }
+                            PillButton { label: I18n.st-system; selected: SettingsState.theme-mode == 0; clicked => { SettingsState.apply-theme-mode(0); } }
+                            PillButton { label: I18n.st-dark; selected: SettingsState.theme-mode == 1; clicked => { SettingsState.apply-theme-mode(1); } }
+                            PillButton { label: I18n.st-light; selected: SettingsState.theme-mode == 2; clicked => { SettingsState.apply-theme-mode(2); } }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.stroke; }
+
+                    SettingRow {
+                        label: I18n.st-accent;
+                        description: I18n.st-accent-desc;
+                        HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            PillButton { label: I18n.st-dynamic; selected: SettingsState.accent-mode == 0; clicked => { SettingsState.apply-accent-mode(0); } }
                             PillButton { label: "Musik"; selected: SettingsState.accent-mode == 1; clicked => { SettingsState.apply-accent-mode(1); } }
                             PillButton { label: "Windows"; selected: SettingsState.accent-mode == 2; clicked => { SettingsState.apply-accent-mode(2); } }
                         }
@@ -295,8 +309,8 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Intensità copertina (\{SettingsState.cover-intensity}%)";
-                        description: "0% = sfondo neutro/Mica; 80% = vetro tinto dalla copertina.";
+                        label: "\{I18n.st-cover-intensity-prefix} (\{SettingsState.cover-intensity}%)";
+                        description: I18n.st-cover-intensity-desc;
                         GlassSlider {
                             value: SettingsState.cover-intensity;
                             minimum: 0;
@@ -308,8 +322,8 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Animazioni";
-                        description: "Transizioni e micro-animazioni dell'interfaccia, anche con gli effetti di animazione di Windows disattivati.";
+                        label: I18n.st-animations;
+                        description: I18n.st-animations-desc;
                         GlassSwitch {
                             checked: SettingsState.animations;
                             toggled(v) => { SettingsState.apply-animations(v); }
@@ -325,7 +339,7 @@ export component SettingsPage inherits Rectangle {
                     spacing: Theme.sp-4;
 
                     Text {
-                        text: "Riproduzione ed Equalizzatore";
+                        text: I18n.st-playback-title;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -333,20 +347,20 @@ export component SettingsPage inherits Rectangle {
                     }
 
                     SettingRow {
-                        label: "Qualità audio";
-                        description: "Decoder in-process libmpv · FFmpeg WASAPI. Alta: Opus 160k (251) → AAC 128k (140). Risparmio: 50–70k.";
+                        label: I18n.st-audio-quality;
+                        description: I18n.st-audio-quality-desc;
                         HorizontalLayout {
                             spacing: Theme.sp-2;
-                            PillButton { label: "Alta"; selected: SettingsState.audio-quality == 0; clicked => { SettingsState.apply-audio-quality(0); } }
-                            PillButton { label: "Risparmio"; selected: SettingsState.audio-quality == 1; clicked => { SettingsState.apply-audio-quality(1); } }
+                            PillButton { label: I18n.st-quality-high; selected: SettingsState.audio-quality == 0; clicked => { SettingsState.apply-audio-quality(0); } }
+                            PillButton { label: I18n.st-quality-saver; selected: SettingsState.audio-quality == 1; clicked => { SettingsState.apply-audio-quality(1); } }
                         }
                     }
 
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Solo audio nella radio";
-                        description: "Preferisce tracce ufficiali (Song) rispetto a video musicali UGC.";
+                        label: I18n.st-audio-only-radio;
+                        description: I18n.st-audio-only-radio-desc;
                         GlassSwitch {
                             checked: SettingsState.audio-only-radio;
                             toggled(v) => { SettingsState.apply-audio-only-radio(v); }
@@ -356,8 +370,8 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Normalizzazione volume (ReplayGain)";
-                        description: "Applica replaygain=track su libmpv.";
+                        label: I18n.st-replaygain;
+                        description: I18n.st-replaygain-desc;
                         GlassSwitch {
                             checked: SettingsState.replaygain;
                             toggled(v) => { SettingsState.apply-replaygain(v); }
@@ -367,15 +381,15 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Equalizzatore audio (6 bande)";
-                        description: "Filtro DSP nativo libmpv a costo RAM zero. Preset o regolazione fine in dB.";
+                        label: I18n.st-eq;
+                        description: I18n.st-eq-desc;
                         HorizontalLayout {
                             spacing: 6px;
                             PillButton { label: "Flat"; selected: SettingsState.eq-preset == 0; clicked => { SettingsState.apply-eq-preset(0); } }
                             PillButton { label: "Bass"; selected: SettingsState.eq-preset == 1; clicked => { SettingsState.apply-eq-preset(1); } }
                             PillButton { label: "Vocal"; selected: SettingsState.eq-preset == 2; clicked => { SettingsState.apply-eq-preset(2); } }
-                            PillButton { label: "Notte"; selected: SettingsState.eq-preset == 3; clicked => { SettingsState.apply-eq-preset(3); } }
-                            PillButton { label: "Alti"; selected: SettingsState.eq-preset == 4; clicked => { SettingsState.apply-eq-preset(4); } }
+                            PillButton { label: I18n.eq-night; selected: SettingsState.eq-preset == 3; clicked => { SettingsState.apply-eq-preset(3); } }
+                            PillButton { label: I18n.eq-treble; selected: SettingsState.eq-preset == 4; clicked => { SettingsState.apply-eq-preset(4); } }
                         }
                     }
 
@@ -400,7 +414,7 @@ export component SettingsPage inherits Rectangle {
                     spacing: Theme.sp-4;
 
                     Text {
-                        text: "Generale, Sleep Timer e testi";
+                        text: I18n.st-general-title;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -409,25 +423,25 @@ export component SettingsPage inherits Rectangle {
 
                     SettingRow {
                         label: NowPlaying.sleep-timer-active
-                            ? "Sleep Timer (attivo: \{NowPlaying.sleep-timer-text})"
+                            ? "\{I18n.st-sleep-active-prefix} \{NowPlaying.sleep-timer-text})"
                             : "Sleep Timer";
-                        description: "Mette automaticamente in pausa la riproduzione allo scadere del timer.";
+                        description: I18n.st-sleep-desc;
                         HorizontalLayout {
                             spacing: 6px;
-                            PillButton { label: "Off";  selected: NowPlaying.sleep-timer-mode == 0; clicked => { NowPlaying.set-sleep-timer(0); } }
+                            PillButton { label: I18n.off;  selected: NowPlaying.sleep-timer-mode == 0; clicked => { NowPlaying.set-sleep-timer(0); } }
                             PillButton { label: "15m";  selected: NowPlaying.sleep-timer-mode == 1; clicked => { NowPlaying.set-sleep-timer(1); } }
                             PillButton { label: "30m";  selected: NowPlaying.sleep-timer-mode == 2; clicked => { NowPlaying.set-sleep-timer(2); } }
                             PillButton { label: "45m";  selected: NowPlaying.sleep-timer-mode == 3; clicked => { NowPlaying.set-sleep-timer(3); } }
                             PillButton { label: "60m";  selected: NowPlaying.sleep-timer-mode == 4; clicked => { NowPlaying.set-sleep-timer(4); } }
-                            PillButton { label: "Fine"; selected: NowPlaying.sleep-timer-mode == 5; clicked => { NowPlaying.set-sleep-timer(5); } }
+                            PillButton { label: I18n.end-short; selected: NowPlaying.sleep-timer-mode == 5; clicked => { NowPlaying.set-sleep-timer(5); } }
                         }
                     }
 
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Offset globale testi (\{LyricsState.offset-ms} ms)";
-                        description: "Compensa la latenza Bluetooth senza alterare la cache dei testi.";
+                        label: "\{I18n.st-lyrics-offset-prefix} (\{LyricsState.offset-ms} ms)";
+                        description: I18n.st-lyrics-offset-desc;
                         HorizontalLayout {
                             spacing: Theme.sp-2;
                             PillButton { label: "-100 ms"; clicked => { LyricsState.adjust-offset(-100); } }
@@ -439,8 +453,8 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Dynamic Island sul desktop";
-                        description: "Mostra la pillola flottante in alto al centro dello schermo (scorciatoia Ctrl+M).";
+                        label: I18n.st-island-title;
+                        description: I18n.st-island-desc;
                         GlassSwitch {
                             checked: SettingsState.mini-visible;
                             toggled(_) => { NowPlaying.toggle-mini-player(); }
@@ -450,8 +464,8 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Riduci nel tray alla chiusura";
-                        description: "Chiudere la finestra continua la riproduzione in background.";
+                        label: I18n.st-close-tray;
+                        description: I18n.st-close-tray-desc;
                         GlassSwitch {
                             checked: SettingsState.close-to-tray;
                             toggled(v) => { SettingsState.apply-close-to-tray(v); }
@@ -461,8 +475,8 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Avvio automatico con Windows";
-                        description: "Registra Musik in HKCU\\…\\Run (solo utente corrente).";
+                        label: I18n.st-autostart;
+                        description: I18n.st-autostart-desc;
                         GlassSwitch {
                             checked: SettingsState.auto-start;
                             toggled(v) => { SettingsState.apply-auto-start(v); }
@@ -472,17 +486,17 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Scorciatoie da tastiera";
-                        description: "Visualizza l'elenco completo dei tasti rapidi (Spazio, L, Q, H, F, E, Ctrl+F, ?).";
+                        label: I18n.st-shortcuts;
+                        description: I18n.st-shortcuts-desc;
                         HorizontalLayout {
                             spacing: Theme.sp-2;
                             PillButton {
-                                label: "Mostra scorciatoie (?)";
+                                label: I18n.st-shortcuts-btn;
                                 icon: "keyboard";
                                 clicked => { AppUi.shortcuts-open = true; }
                             }
                             PillButton {
-                                label: "Esci da Musik";
+                                label: I18n.tray-quit;
                                 icon: "power";
                                 clicked => { AppUi.quit-app(); }
                             }
@@ -498,7 +512,7 @@ export component SettingsPage inherits Rectangle {
                     spacing: Theme.sp-4;
 
                     Text {
-                        text: "Libreria, importazione e backup";
+                        text: I18n.st-library-title;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -506,19 +520,19 @@ export component SettingsPage inherits Rectangle {
                     }
 
                     SettingRow {
-                        label: "Importa da file o esporta backup";
-                        description: "Auto-rileva SimpMusic / Metrolist / InnerTune / OuterTune (.backup), RiMusic / ViMusic (.db), Spotify CSV (Exportify), .m3u e Musik (.json).";
+                        label: I18n.st-import-title;
+                        description: I18n.st-import-desc;
                         HorizontalLayout {
                             spacing: Theme.sp-2;
                             PrimaryButton {
                                 y: (parent.height - self.height) / 2;
-                                label: "Importa file";
+                                label: I18n.st-import-file-btn;
                                 icon: "upload";
                                 clicked => { SettingsState.import-file(SettingsState.import-into-favorites); }
                             }
                             PillButton {
                                 y: (parent.height - self.height) / 2;
-                                label: "Esporta JSON";
+                                label: I18n.st-export-btn;
                                 icon: "download";
                                 clicked => { SettingsState.export-library(); }
                             }
@@ -531,17 +545,17 @@ export component SettingsPage inherits Rectangle {
                         spacing: Theme.sp-2;
 
                         SettingRow {
-                            label: "Importa da link Spotify o YouTube Music";
-                            description: "Incolla l'URL pubblico di una playlist o album Spotify (senza login) oppure di una playlist YouTube Music.";
+                            label: I18n.st-import-link-title;
+                            description: I18n.st-import-link-desc;
                             HorizontalLayout {
                                 spacing: 6px;
                                 PillButton {
-                                    label: "Playlist";
+                                    label: I18n.st-import-dest-playlist;
                                     selected: !SettingsState.import-into-favorites;
                                     clicked => { SettingsState.import-into-favorites = false; }
                                 }
                                 PillButton {
-                                    label: "Mi piace";
+                                    label: I18n.st-import-dest-liked;
                                     selected: SettingsState.import-into-favorites;
                                     clicked => { SettingsState.import-into-favorites = true; }
                                 }
@@ -564,7 +578,7 @@ export component SettingsPage inherits Rectangle {
                                     y: 0px;
                                     width: parent.width - 24px;
                                     height: 100%;
-                                    text: "https://open.spotify.com/playlist/... oppure https://music.youtube.com/playlist?list=...";
+                                    text: I18n.st-import-link-placeholder;
                                     font-family: Theme.font-sans;
                                     font-size: Theme.caption;
                                     color: Theme.text-3;
@@ -593,7 +607,7 @@ export component SettingsPage inherits Rectangle {
                             }
 
                             PrimaryButton {
-                                label: SettingsState.import-active ? "Importazione…" : "Importa link";
+                                label: SettingsState.import-active ? I18n.st-importing : I18n.st-import-link-btn;
                                 icon: "link";
                                 clicked => {
                                     if SettingsState.import-url != "" && !SettingsState.import-active {
@@ -638,12 +652,12 @@ export component SettingsPage inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.stroke; }
 
                     SettingRow {
-                        label: "Cache immagini su disco: \{SettingsState.storage-img-text}";
-                        description: "Database SQLite: \{SettingsState.storage-db-text} (tetto 200 MB).";
+                        label: "\{I18n.st-cache-prefix} \{SettingsState.storage-img-text}";
+                        description: "\{I18n.st-db-desc-prefix} \{SettingsState.storage-db-text} \{I18n.st-db-desc-suffix}";
                         HorizontalLayout {
                             spacing: Theme.sp-2;
-                            PillButton { label: "Svuota cache"; clicked => { SettingsState.clear-image-cache(); } }
-                            PillButton { label: "Ottimizza DB"; clicked => { SettingsState.vacuum-database(); } }
+                            PillButton { label: I18n.st-clear-cache; clicked => { SettingsState.clear-image-cache(); } }
+                            PillButton { label: I18n.st-vacuum-db; clicked => { SettingsState.vacuum-database(); } }
                         }
                     }
                 }
@@ -656,7 +670,7 @@ export component SettingsPage inherits Rectangle {
                     spacing: Theme.sp-4;
 
                     Text {
-                        text: "Informazioni e diagnostica";
+                        text: I18n.st-about-title;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -665,20 +679,20 @@ export component SettingsPage inherits Rectangle {
 
                     SettingRow {
                         label: SettingsState.update-available
-                            ? "Aggiornamento disponibile: v\{SettingsState.update-version}"
-                            : "Aggiornamenti app (GitHub Releases)";
+                            ? "\{I18n.st-update-avail-prefix}\{SettingsState.update-version}"
+                            : I18n.st-update-row-title;
                         description: SettingsState.update-status-text != ""
                             ? SettingsState.update-status-text
-                            : "Controllo automatico silenzioso ogni 30 giorni all'avvio (zero processi in background).";
+                            : I18n.st-update-row-desc;
                         HorizontalLayout {
                             spacing: Theme.sp-2;
                             if SettingsState.update-available : PrimaryButton {
-                                label: "Apri v\{SettingsState.update-version}";
+                                label: "\{I18n.st-update-open-prefix}\{SettingsState.update-version}";
                                 icon: "download";
                                 clicked => { SettingsState.update-dialog-open = true; }
                             }
                             PillButton {
-                                label: SettingsState.update-checking ? "Controllo…" : "Verifica aggiornamenti";
+                                label: SettingsState.update-checking ? I18n.st-update-checking : I18n.st-update-check;
                                 icon: "refresh";
                                 enabled: !SettingsState.update-checking;
                                 clicked => { SettingsState.check-for-updates(); }
@@ -690,11 +704,11 @@ export component SettingsPage inherits Rectangle {
 
                     SettingRow {
                         label: "Musik v\{SettingsState.app-version} (GPL-3.0)";
-                        description: "Motore audio: libmpv FFmpeg WASAPI · Ultima estrazione: \{SettingsState.last-extract-source}";
+                        description: "\{I18n.st-engine-desc-prefix} \{SettingsState.last-extract-source}";
                         HorizontalLayout {
                             spacing: Theme.sp-2;
                             PrimaryButton { label: "Health check"; icon: "refresh"; clicked => { SettingsState.run-health-check(); } }
-                            PillButton { label: "Apri log"; icon: "folder"; clicked => { SettingsState.open-logs-folder(); } }
+                            PillButton { label: I18n.st-open-logs; icon: "folder"; clicked => { SettingsState.open-logs-folder(); } }
                         }
                     }
                 }

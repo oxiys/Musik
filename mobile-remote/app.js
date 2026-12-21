@@ -1,5 +1,192 @@
 (() => {
   const TOKEN_KEY = "musik_connect_token";
+  const LANG_KEY = "musik_connect_lang";
+
+  const I18N = {
+    en: {
+      noTrack: "No track",
+      pickSomething: "Pick something to listen to",
+      ariaLike: "Like",
+      ariaProgress: "Progress",
+      ariaShuffle: "Shuffle",
+      ariaPrev: "Previous",
+      ariaPlayPause: "Play or Pause",
+      ariaNext: "Next",
+      ariaRepeat: "Repeat",
+      ariaMute: "Mute",
+      ariaVolume: "Volume",
+      ariaClear: "Clear",
+      ariaClose: "Close",
+      ariaRemove: "Remove",
+      searchTitle: "Search YouTube Music",
+      searchPlaceholder: "Songs, albums, artists, playlists…",
+      filterAll: "All",
+      filterSongs: "Songs",
+      filterAlbums: "Albums",
+      filterPlaylists: "Playlists",
+      searchEmptyHint: "Search for a song or album to play it right away on your PC.",
+      searching: "Searching…",
+      searchError: "Search failed. Please try again.",
+      noResults: "No results found.",
+      secTracks: "SONGS",
+      secAlbums: "ALBUMS",
+      secPlaylists: "PLAYLISTS",
+      tabQueue: "Queue",
+      tabLyrics: "Lyrics",
+      upNext: "UP NEXT",
+      clear: "Clear",
+      libraryTitle: "PC Library",
+      libLiked: "Liked",
+      libRecent: "Recent",
+      libPlaylists: "Playlists",
+      loadingLibrary: "Loading library…",
+      libraryError: "Could not load library.",
+      emptyLiked: "No liked tracks on your PC yet.",
+      emptyRecent: "No recent listening history on your PC.",
+      emptyPlaylists: "No local playlists on your PC yet.",
+      navPlayer: "Player",
+      navSearch: "Search",
+      navQueue: "Queue",
+      navLibrary: "Library",
+      collection: "Collection",
+      playAll: "Play all",
+      shuffle: "Shuffle",
+      pcEqualizer: "PC EQUALIZER",
+      eqNight: "Night",
+      eqTreble: "Treble",
+      endOfTrack: "End of track",
+      languageLabel: "LANGUAGE",
+      langAuto: "Auto",
+      pairTitle: "Pair Musik Connect",
+      pairDesc: "Scan the QR code in Musik Settings on your PC or enter the pairing token below.",
+      pairPlaceholder: "Pairing token…",
+      pairSubmit: "Connect to PC",
+      pcUnreachable: "PC unreachable",
+      tokenInvalid: "Expired or invalid token. Scan the QR code again in Musik PC.",
+      tokenRevoked: "The pairing code was rotated on your PC. Scan the new QR code in Settings.",
+      tokenInvalidScan: "Invalid token. Scan the QR code in Musik PC Settings.",
+      notPaired: "Not paired",
+      connecting: "Connecting…",
+      pairRevoked: "Pairing revoked",
+      reconnecting: "Reconnecting…",
+      loading: "Loading…",
+      buffering: "Buffering…",
+      muted: "Muted",
+      queueEmpty: "Playback queue is empty.",
+      syncedLyrics: "Synced lyrics",
+      plainLyrics: "Plain lyrics",
+      tapToSeek: "Tap a line to seek",
+      noLyrics: "No lyrics available for this track.",
+      playNext: "Play next",
+      addToQueue: "Add to queue",
+      addedToQueue: "Added to queue",
+      nowPlayingToast: "Playing: ",
+      likedToast: "Liked: ",
+      recentToast: "Recent: ",
+      loadingTracks: "Loading tracks…",
+      noTracks: "No tracks found.",
+      loadTracksError: "Could not load tracks.",
+      tracksCount: (n) => `${n} ${n === 1 ? "track" : "tracks"}`,
+    },
+    it: {
+      noTrack: "Nessun brano",
+      pickSomething: "Scegli qualcosa da ascoltare",
+      ariaLike: "Mi piace",
+      ariaProgress: "Progresso",
+      ariaShuffle: "Casuale",
+      ariaPrev: "Precedente",
+      ariaPlayPause: "Riproduci o Pausa",
+      ariaNext: "Successivo",
+      ariaRepeat: "Ripeti",
+      ariaMute: "Muto",
+      ariaVolume: "Volume",
+      ariaClear: "Pulisci",
+      ariaClose: "Chiudi",
+      ariaRemove: "Rimuovi",
+      searchTitle: "Cerca su YouTube Music",
+      searchPlaceholder: "Brani, album, artisti, playlist…",
+      filterAll: "Tutto",
+      filterSongs: "Brani",
+      filterAlbums: "Album",
+      filterPlaylists: "Playlist",
+      searchEmptyHint: "Cerca un brano o un album per riprodurlo subito sul PC.",
+      searching: "Ricerca in corso…",
+      searchError: "Errore durante la ricerca. Riprova.",
+      noResults: "Nessun risultato trovato.",
+      secTracks: "BRANI",
+      secAlbums: "ALBUM",
+      secPlaylists: "PLAYLIST",
+      tabQueue: "Coda",
+      tabLyrics: "Testi",
+      upNext: "PROSSIMI BRANI",
+      clear: "Svuota",
+      libraryTitle: "Libreria del PC",
+      libLiked: "Mi piace",
+      libRecent: "Recenti",
+      libPlaylists: "Playlist",
+      loadingLibrary: "Caricamento libreria…",
+      libraryError: "Impossibile caricare la libreria.",
+      emptyLiked: "Nessun brano nei Mi piace sul PC.",
+      emptyRecent: "Nessun ascolto recente sul PC.",
+      emptyPlaylists: "Nessuna playlist locale creata sul PC.",
+      navPlayer: "Player",
+      navSearch: "Cerca",
+      navQueue: "Coda",
+      navLibrary: "Libreria",
+      collection: "Raccolta",
+      playAll: "Riproduci tutto",
+      shuffle: "Casuale",
+      pcEqualizer: "EQUALIZZATORE PC",
+      eqNight: "Notte",
+      eqTreble: "Alti",
+      endOfTrack: "Fine brano",
+      languageLabel: "LINGUA",
+      langAuto: "Auto",
+      pairTitle: "Abbina Musik Connect",
+      pairDesc: "Scansiona il QR code nelle Impostazioni di Musik sul PC oppure inserisci il codice token qui sotto.",
+      pairPlaceholder: "Token di abbinamento…",
+      pairSubmit: "Connetti al PC",
+      pcUnreachable: "PC non raggiungibile",
+      tokenInvalid: "Token scaduto o non valido. Scansiona di nuovo il QR code su Musik PC.",
+      tokenRevoked: "Il codice è stato rigenerato sul PC. Scansiona il nuovo QR code nelle Impostazioni.",
+      tokenInvalidScan: "Token non valido. Scansiona il QR code nelle Impostazioni di Musik PC.",
+      notPaired: "Non abbinato",
+      connecting: "Connessione…",
+      pairRevoked: "Abbinamento revocato",
+      reconnecting: "Riconnessione…",
+      loading: "Caricamento…",
+      buffering: "Buffering…",
+      muted: "Muto",
+      queueEmpty: "La coda di riproduzione è vuota.",
+      syncedLyrics: "Testo sincronizzato",
+      plainLyrics: "Testo non sincronizzato",
+      tapToSeek: "Tocca una riga per saltare",
+      noLyrics: "Nessun testo disponibile per questo brano.",
+      playNext: "Riproduci successivo",
+      addToQueue: "Aggiungi in coda",
+      addedToQueue: "Aggiunto in coda",
+      nowPlayingToast: "In riproduzione: ",
+      likedToast: "Mi piace: ",
+      recentToast: "Recenti: ",
+      loadingTracks: "Caricamento brani…",
+      noTracks: "Nessun brano presente.",
+      loadTracksError: "Impossibile caricare i brani.",
+      tracksCount: (n) => `${n} brani`,
+    },
+  };
+
+  function resolveLang(pref) {
+    if (pref === "it" || pref === "en") return pref;
+    const nav = (navigator.language || "en").toLowerCase();
+    return nav.startsWith("it") ? "it" : "en";
+  }
+
+  let langPref = localStorage.getItem(LANG_KEY) || "auto";
+  let lang = resolveLang(langPref);
+
+  function t(key) {
+    return (I18N[lang] && I18N[lang][key] !== undefined) ? I18N[lang][key] : I18N.en[key];
+  }
 
   const ICONS = {
     play: '<path d="M7.5 4.8C7.5 3.6 8.8 2.9 9.8 3.5L20.2 10.7C21.1 11.3 21.1 12.7 20.2 13.3L9.8 20.5C8.8 21.1 7.5 20.4 7.5 19.2Z" fill="currentColor"/>',
@@ -36,6 +223,25 @@
   let toastTimer = null;
 
   const $ = (id) => document.getElementById(id);
+
+  function applyStaticTranslations() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      el.placeholder = t(el.dataset.i18nPlaceholder);
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      el.setAttribute("aria-label", t(el.dataset.i18nAria));
+    });
+    document.querySelectorAll("#lang-pills .pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === langPref);
+    });
+    lastLyricsKey = "";
+    if (state) renderState();
+    if (libraryData) renderLibrary();
+  }
 
   function extractInitialToken() {
     const params = new URLSearchParams(window.location.search);
@@ -116,14 +322,14 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    }).catch(() => showToast("PC non raggiungibile"));
+    }).catch(() => showToast(t("pcUnreachable")));
   }
 
   async function apiGet(path) {
     const sep = path.includes("?") ? "&" : "?";
     const resp = await fetch(`${path}${sep}token=${encodeURIComponent(token)}`);
     if (resp.status === 401) {
-      showAuth("Token scaduto o non valido. Scansiona di nuovo il QR code su Musik PC.");
+      showAuth(t("tokenInvalid"));
       throw new Error("unauthorized");
     }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -133,7 +339,7 @@
   function connectWs() {
     clearTimeout(reconnectTimer);
     if (!token) {
-      setStatus("offline", "Non abbinato");
+      setStatus("offline", t("notPaired"));
       showAuth();
       return;
     }
@@ -141,7 +347,7 @@
       try { ws.close(); } catch (_) {}
       ws = null;
     }
-    setStatus("connecting", state ? state.device_name : "Connessione…");
+    setStatus("connecting", state ? state.device_name : t("connecting"));
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
     const sock = new WebSocket(url);
@@ -159,8 +365,8 @@
         if (msg.type === "auth_revoked") {
           localStorage.removeItem(TOKEN_KEY);
           token = "";
-          setStatus("offline", "Abbinamento revocato");
-          showAuth("Il codice è stato rigenerato sul PC. Scansiona il nuovo QR code nelle Impostazioni.");
+          setStatus("offline", t("pairRevoked"));
+          showAuth(t("tokenRevoked"));
           return;
         }
         if (msg.type === "state" && msg.state) {
@@ -175,18 +381,17 @@
       if (ws !== sock) return;
       ws = null;
       if (!token) return;
-      setStatus("offline", "Riconnessione…");
+      setStatus("offline", t("reconnecting"));
       reconnectTimer = setTimeout(connectWs, reconnectDelay);
       reconnectDelay = Math.min(5000, Math.round(reconnectDelay * 1.5));
     };
 
     sock.onerror = () => {
-      // Check if token was rejected (401) via REST probe
       fetch(`/api/state?token=${encodeURIComponent(token)}`).then((r) => {
         if (r.status === 401) {
           localStorage.removeItem(TOKEN_KEY);
           token = "";
-          showAuth("Token non valido. Scansiona il QR code nelle Impostazioni di Musik PC.");
+          showAuth(t("tokenInvalidScan"));
         }
       }).catch(() => {});
     };
@@ -206,7 +411,6 @@
     if (!state) return;
     setStatus("connected", state.device_name || "Musik Desktop");
 
-    // Dynamic accent from PC cover
     if (Array.isArray(state.accent) && state.accent.length === 3) {
       document.documentElement.style.setProperty("--accent-r", state.accent[0]);
       document.documentElement.style.setProperty("--accent-g", state.accent[1]);
@@ -217,11 +421,11 @@
     const isPlaying = state.play_state === "playing";
     const playIntent = state.play_when_ready || isPlaying;
 
-    $("np-title").textContent = np ? np.title : "Nessun brano";
+    $("np-title").textContent = np ? np.title : t("noTrack");
     $("np-artist").textContent =
-      state.play_state === "loading" ? "Caricamento…" :
-      state.play_state === "buffering" ? "Buffering…" :
-      np ? np.artist : "Scegli qualcosa da ascoltare";
+      state.play_state === "loading" ? t("loading") :
+      state.play_state === "buffering" ? t("buffering") :
+      np ? np.artist : t("pickSomething");
 
     const coverImg = $("cover-img");
     const coverPlaceholder = $("cover-placeholder");
@@ -237,13 +441,11 @@
       coverPlaceholder.classList.remove("hidden");
     }
 
-    // Mini bar sync
-    $("mini-title").textContent = np ? np.title : "Nessun brano";
+    $("mini-title").textContent = np ? np.title : t("noTrack");
     $("mini-artist").textContent = np ? np.artist : "";
     $("mini-cover").src = np && np.thumb_url ? np.thumb_url : "/icon-192.png";
     $("mini-bar").classList.toggle("hidden", activeTab === "player" || !np);
 
-    // Buttons
     const playIcon = playIntent ? ICONS.pause : ICONS.play;
     $("icon-play").innerHTML = playIcon;
     $("mini-icon-play").innerHTML = playIcon;
@@ -255,7 +457,6 @@
     $("btn-repeat").classList.toggle("active", state.repeat !== "off");
     $("icon-repeat").innerHTML = state.repeat === "one" ? ICONS.repeatOne : ICONS.repeat;
 
-    // Codec & audio pill
     $("codec-badge").textContent = state.codec_badge || "";
     const audioActive = state.sleep_timer_active || (state.eq_preset && state.eq_preset !== 0);
     $("btn-audio-sheet").classList.toggle("active", !!audioActive);
@@ -264,7 +465,6 @@
       : "Audio";
     $("sheet-timer-label").textContent = state.sleep_timer_active ? state.sleep_timer_label : "";
 
-    // Sync EQ & Sleep Timer pills
     document.querySelectorAll("#eq-pills .pill").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.eq) === state.eq_preset);
     });
@@ -272,15 +472,13 @@
       b.classList.toggle("active", Number(b.dataset.timer) === state.sleep_timer_mode);
     });
 
-    // Volume
     if (!draggingVol) {
       const vol = state.muted ? 0 : Math.max(0, Math.min(1, state.volume || 0));
       $("vol-fill").style.width = `${Math.round(vol * 100)}%`;
-      $("vol-pct").textContent = state.muted ? "Muto" : `${Math.round(vol * 100)}%`;
+      $("vol-pct").textContent = state.muted ? t("muted") : `${Math.round(vol * 100)}%`;
     }
     $("icon-vol").innerHTML = (state.muted || state.volume <= 0.01) ? ICONS.volMute : ICONS.vol;
 
-    // Queue & Lyrics
     renderQueue();
     renderLyrics();
     syncMediaSession();
@@ -303,21 +501,21 @@
     $("queue-count").textContent = items.length > 0 ? `(${items.length})` : "";
     const list = $("queue-list");
     if (items.length === 0) {
-      list.innerHTML = '<div class="empty-hint">La coda di riproduzione è vuota.</div>';
+      list.innerHTML = `<div class="empty-hint">${escapeHtml(t("queueEmpty"))}</div>`;
       return;
     }
     list.innerHTML = "";
-    items.forEach((t, idx) => {
+    items.forEach((tItem, idx) => {
       const row = document.createElement("div");
       row.className = "track-row" + (state.queue_index === idx ? " playing" : "");
       row.innerHTML = `
-        <img class="row-thumb" src="${escapeAttr(thumbUrl(t))}" alt="" loading="lazy" />
+        <img class="row-thumb" src="${escapeAttr(thumbUrl(tItem))}" alt="" loading="lazy" />
         <div class="row-info">
-          <div class="row-title">${escapeHtml(t.title)}</div>
-          <div class="row-sub">${escapeHtml(t.artist)}</div>
+          <div class="row-title">${escapeHtml(tItem.title)}</div>
+          <div class="row-sub">${escapeHtml(tItem.artist)}</div>
         </div>
         <div class="row-actions">
-          <button class="row-act-btn" data-rm="${idx}" aria-label="Rimuovi">
+          <button class="row-act-btn" data-rm="${idx}" aria-label="${escapeAttr(t("ariaRemove"))}">
             <svg viewBox="0 0 24 24" class="ic">${ICONS.trash}</svg>
           </button>
         </div>`;
@@ -334,7 +532,7 @@
   }
 
   function renderLyrics() {
-    const key = `${state.now_playing ? state.now_playing.id : ""}:${state.lyrics_kind}:${(state.lyrics_lines || []).length}:${(state.lyrics_plain || "").length}`;
+    const key = `${state.now_playing ? state.now_playing.id : ""}:${state.lyrics_kind}:${(state.lyrics_lines || []).length}:${(state.lyrics_plain || "").length}:${lang}`;
     const body = $("lyrics-body");
     const meta = $("lyrics-meta");
 
@@ -342,7 +540,7 @@
       lastLyricsKey = key;
       lastActiveLyric = -1;
       if (state.lyrics_kind === "synced" && state.lyrics_lines && state.lyrics_lines.length > 0) {
-        meta.textContent = `Testo sincronizzato${state.lyrics_provider ? " · " + state.lyrics_provider : ""} · Tocca una riga per saltare`;
+        meta.textContent = `${t("syncedLyrics")}${state.lyrics_provider ? " · " + state.lyrics_provider : ""} · ${t("tapToSeek")}`;
         body.innerHTML = "";
         state.lyrics_lines.forEach((line, idx) => {
           const el = document.createElement("div");
@@ -355,11 +553,11 @@
           body.appendChild(el);
         });
       } else if (state.lyrics_kind === "plain" && state.lyrics_plain) {
-        meta.textContent = `Testo non sincronizzato${state.lyrics_provider ? " · " + state.lyrics_provider : ""}`;
+        meta.textContent = `${t("plainLyrics")}${state.lyrics_provider ? " · " + state.lyrics_provider : ""}`;
         body.innerHTML = `<div class="lyrics-plain">${escapeHtml(state.lyrics_plain)}</div>`;
       } else {
         meta.textContent = "";
-        body.innerHTML = '<div class="empty-hint">Nessun testo disponibile per questo brano.</div>';
+        body.innerHTML = `<div class="empty-hint">${escapeHtml(t("noLyrics"))}</div>`;
       }
     }
 
@@ -376,7 +574,6 @@
     }
   }
 
-  // Smooth 60fps progress loop
   function tickProgress() {
     if (state) {
       const dur = state.dur_ms || 0;
@@ -397,16 +594,16 @@
     const q = $("search-input").value.trim();
     const box = $("search-results");
     if (!q) {
-      box.innerHTML = '<div class="empty-hint">Cerca un brano o un album per riprodurlo subito sul PC.</div>';
+      box.innerHTML = `<div class="empty-hint">${escapeHtml(t("searchEmptyHint"))}</div>`;
       return;
     }
-    box.innerHTML = '<div class="empty-hint">Ricerca in corso…</div>';
+    box.innerHTML = `<div class="empty-hint">${escapeHtml(t("searching"))}</div>`;
     try {
       const res = await apiGet(`/api/search?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(searchFilter)}`);
       renderSearchResults(res);
     } catch (err) {
       if (err.message !== "unauthorized") {
-        box.innerHTML = '<div class="empty-hint">Errore durante la ricerca. Riprova.</div>';
+        box.innerHTML = `<div class="empty-hint">${escapeHtml(t("searchError"))}</div>`;
       }
     }
   }
@@ -419,22 +616,22 @@
     const playlists = res.playlists || [];
 
     if (!tracks.length && !albums.length && !playlists.length) {
-      box.innerHTML = '<div class="empty-hint">Nessun risultato trovato.</div>';
+      box.innerHTML = `<div class="empty-hint">${escapeHtml(t("noResults"))}</div>`;
       return;
     }
 
     if (tracks.length > 0) {
       const lbl = document.createElement("div");
       lbl.className = "section-label";
-      lbl.textContent = "BRANI";
+      lbl.textContent = t("secTracks");
       box.appendChild(lbl);
-      tracks.forEach((t) => box.appendChild(makeTrackRow(t)));
+      tracks.forEach((tr) => box.appendChild(makeTrackRow(tr)));
     }
 
     if (albums.length > 0) {
       const lbl = document.createElement("div");
       lbl.className = "section-label";
-      lbl.textContent = "ALBUM";
+      lbl.textContent = t("secAlbums");
       box.appendChild(lbl);
       const strip = document.createElement("div");
       strip.className = "card-strip";
@@ -445,7 +642,7 @@
     if (playlists.length > 0) {
       const lbl = document.createElement("div");
       lbl.className = "section-label";
-      lbl.textContent = "PLAYLIST";
+      lbl.textContent = t("secPlaylists");
       box.appendChild(lbl);
       const strip = document.createElement("div");
       strip.className = "card-strip";
@@ -454,21 +651,21 @@
     }
   }
 
-  function makeTrackRow(t, onPlay) {
+  function makeTrackRow(tr, onPlay) {
     const row = document.createElement("div");
     row.className = "track-row";
-    const sub = artistText(t);
+    const sub = artistText(tr);
     row.innerHTML = `
-      <img class="row-thumb" src="${escapeAttr(thumbUrl(t))}" alt="" loading="lazy" />
+      <img class="row-thumb" src="${escapeAttr(thumbUrl(tr))}" alt="" loading="lazy" />
       <div class="row-info">
-        <div class="row-title">${escapeHtml(t.title)}</div>
+        <div class="row-title">${escapeHtml(tr.title)}</div>
         <div class="row-sub">${escapeHtml(sub)}</div>
       </div>
       <div class="row-actions">
-        <button class="row-act-btn" data-act="next" title="Riproduci successivo">
+        <button class="row-act-btn" data-act="next" title="${escapeAttr(t("playNext"))}">
           <svg viewBox="0 0 24 24" class="ic">${ICONS.playNext}</svg>
         </button>
-        <button class="row-act-btn" data-act="end" title="Aggiungi in coda">
+        <button class="row-act-btn" data-act="end" title="${escapeAttr(t("addToQueue"))}">
           <svg viewBox="0 0 24 24" class="ic">${ICONS.plus}</svg>
         </button>
       </div>`;
@@ -477,15 +674,15 @@
       if (act) {
         e.stopPropagation();
         const isNext = act.dataset.act === "next";
-        sendCmd({ cmd: "enqueue_track", track: t, next: isNext });
-        showToast(isNext ? "Riproduci successivo" : "Aggiunto in coda");
+        sendCmd({ cmd: "enqueue_track", track: tr, next: isNext });
+        showToast(isNext ? t("playNext") : t("addedToQueue"));
         return;
       }
       if (onPlay) {
         onPlay();
       } else {
-        sendCmd({ cmd: "play_track", track: t });
-        showToast(`In riproduzione: ${t.title}`);
+        sendCmd({ cmd: "play_track", track: tr });
+        showToast(`${t("nowPlayingToast")}${tr.title}`);
       }
     });
     return row;
@@ -506,7 +703,7 @@
     currentCollection = { kind, id };
     $("col-title").textContent = title;
     $("col-sub").textContent = sub || "";
-    $("col-tracks").innerHTML = '<div class="empty-hint">Caricamento brani…</div>';
+    $("col-tracks").innerHTML = `<div class="empty-hint">${escapeHtml(t("loadingTracks"))}</div>`;
     $("collection-sheet").classList.remove("hidden");
     try {
       const data = kind === "local"
@@ -516,35 +713,35 @@
       const container = $("col-tracks");
       container.innerHTML = "";
       if (!tracks.length) {
-        container.innerHTML = '<div class="empty-hint">Nessun brano presente.</div>';
+        container.innerHTML = `<div class="empty-hint">${escapeHtml(t("noTracks"))}</div>`;
         return;
       }
-      tracks.forEach((t, idx) => {
-        container.appendChild(makeTrackRow(t, () => {
+      tracks.forEach((tr, idx) => {
+        container.appendChild(makeTrackRow(tr, () => {
           if (kind === "local") {
             sendCmd({ cmd: "play_local_playlist", playlist_id: Number(id), index: idx, shuffle: false });
           } else {
             sendCmd({ cmd: "play_collection", kind, id, index: idx, shuffle: false });
           }
           $("collection-sheet").classList.add("hidden");
-          showToast(`In riproduzione: ${t.title}`);
+          showToast(`${t("nowPlayingToast")}${tr.title}`);
         }));
       });
     } catch (_) {
-      $("col-tracks").innerHTML = '<div class="empty-hint">Impossibile caricare i brani.</div>';
+      $("col-tracks").innerHTML = `<div class="empty-hint">${escapeHtml(t("loadTracksError"))}</div>`;
     }
   }
 
   // ---- LIBRARY ----
   async function loadLibrary() {
     const body = $("library-body");
-    body.innerHTML = '<div class="empty-hint">Caricamento libreria…</div>';
+    body.innerHTML = `<div class="empty-hint">${escapeHtml(t("loadingLibrary"))}</div>`;
     try {
       libraryData = await apiGet("/api/library");
       renderLibrary();
     } catch (err) {
       if (err.message !== "unauthorized") {
-        body.innerHTML = '<div class="empty-hint">Impossibile caricare la libreria.</div>';
+        body.innerHTML = `<div class="empty-hint">${escapeHtml(t("libraryError"))}</div>`;
       }
     }
   }
@@ -556,43 +753,44 @@
     if (activeLibSub === "liked") {
       const list = libraryData.liked || [];
       if (!list.length) {
-        body.innerHTML = '<div class="empty-hint">Nessun brano nei Mi piace sul PC.</div>';
+        body.innerHTML = `<div class="empty-hint">${escapeHtml(t("emptyLiked"))}</div>`;
         return;
       }
-      list.forEach((t, idx) => {
-        body.appendChild(makeTrackRow(t, () => {
+      list.forEach((tr, idx) => {
+        body.appendChild(makeTrackRow(tr, () => {
           sendCmd({ cmd: "play_liked", index: idx });
-          showToast(`Mi piace: ${t.title}`);
+          showToast(`${t("likedToast")}${tr.title}`);
         }));
       });
     } else if (activeLibSub === "recent") {
       const list = libraryData.recent || [];
       if (!list.length) {
-        body.innerHTML = '<div class="empty-hint">Nessun ascolto recente sul PC.</div>';
+        body.innerHTML = `<div class="empty-hint">${escapeHtml(t("emptyRecent"))}</div>`;
         return;
       }
-      list.forEach((t, idx) => {
-        body.appendChild(makeTrackRow(t, () => {
+      list.forEach((tr, idx) => {
+        body.appendChild(makeTrackRow(tr, () => {
           sendCmd({ cmd: "play_recent", index: idx });
-          showToast(`Recenti: ${t.title}`);
+          showToast(`${t("recentToast")}${tr.title}`);
         }));
       });
     } else {
       const pls = libraryData.playlists || [];
       if (!pls.length) {
-        body.innerHTML = '<div class="empty-hint">Nessuna playlist locale creata sul PC.</div>';
+        body.innerHTML = `<div class="empty-hint">${escapeHtml(t("emptyPlaylists"))}</div>`;
         return;
       }
       pls.forEach((pl) => {
+        const countText = t("tracksCount")(pl.track_count);
         const el = document.createElement("div");
         el.className = "pl-row";
         el.innerHTML = `
           <div>
             <div class="pl-name">${escapeHtml(pl.name)}</div>
-            <div class="pl-count">${pl.track_count} brani</div>
+            <div class="pl-count">${escapeHtml(countText)}</div>
           </div>
           <span style="color: var(--text-3)">›</span>`;
-        el.addEventListener("click", () => openRemoteCollection("local", pl.id, pl.name, `${pl.track_count} brani`));
+        el.addEventListener("click", () => openRemoteCollection("local", pl.id, pl.name, countText));
         body.appendChild(el);
       });
     }
@@ -627,7 +825,6 @@
   $("btn-clear-queue").addEventListener("click", () => sendCmd({ cmd: "clear_queue" }));
   $("mini-open-player").addEventListener("click", () => switchTab("player"));
 
-  // Seek pointer drag
   const seekTrack = $("seek-track");
   function seekRatioFromEvent(ev) {
     const r = seekTrack.getBoundingClientRect();
@@ -658,7 +855,6 @@
     seekTrack.classList.remove("dragging");
   });
 
-  // Volume pointer drag
   const volTrack = $("vol-track");
   function applyVolFromEvent(ev, commit) {
     const r = volTrack.getBoundingClientRect();
@@ -687,12 +883,10 @@
   });
   volTrack.addEventListener("pointercancel", () => { draggingVol = false; });
 
-  // Tabs
   document.querySelectorAll("#tab-bar .tab-btn").forEach((b) => {
     b.addEventListener("click", () => { haptic(); switchTab(b.dataset.tab); });
   });
 
-  // Queue / Lyrics sub-tabs
   document.querySelectorAll("#queue-seg .seg-btn").forEach((b) => {
     b.addEventListener("click", () => {
       activeQueueSub = b.dataset.sub;
@@ -702,7 +896,6 @@
     });
   });
 
-  // Library sub-tabs
   document.querySelectorAll("#lib-seg .seg-btn").forEach((b) => {
     b.addEventListener("click", () => {
       activeLibSub = b.dataset.lib;
@@ -711,7 +904,6 @@
     });
   });
 
-  // Search input & filter pills
   $("search-input").addEventListener("input", () => {
     const val = $("search-input").value;
     $("search-clear").classList.toggle("hidden", !val);
@@ -737,7 +929,6 @@
     });
   });
 
-  // Collection sheet controls
   $("col-close").addEventListener("click", () => $("collection-sheet").classList.add("hidden"));
   $("collection-sheet").addEventListener("click", (e) => {
     if (e.target === $("collection-sheet")) $("collection-sheet").classList.add("hidden");
@@ -761,7 +952,6 @@
     $("collection-sheet").classList.add("hidden");
   });
 
-  // Audio EQ & Sleep Timer sheet
   $("btn-audio-sheet").addEventListener("click", () => $("audio-sheet").classList.remove("hidden"));
   $("audio-close").addEventListener("click", () => $("audio-sheet").classList.add("hidden"));
   $("audio-sheet").addEventListener("click", (e) => {
@@ -773,8 +963,15 @@
   document.querySelectorAll("#timer-pills .pill").forEach((p) => {
     p.addEventListener("click", () => sendCmd({ cmd: "set_sleep_timer", mode: Number(p.dataset.timer) }));
   });
+  document.querySelectorAll("#lang-pills .pill").forEach((p) => {
+    p.addEventListener("click", () => {
+      langPref = p.dataset.lang;
+      localStorage.setItem(LANG_KEY, langPref);
+      lang = resolveLang(langPref);
+      applyStaticTranslations();
+    });
+  });
 
-  // Pairing submit
   $("auth-submit").addEventListener("click", () => {
     const val = $("auth-token-input").value.trim();
     if (!val) return;
@@ -784,20 +981,19 @@
     connectWs();
   });
 
-  // Reconnect immediately when phone wakes from sleep / switches back to tab
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && token && (!ws || ws.readyState !== WebSocket.OPEN)) {
       connectWs();
     }
   });
 
-  // Initialize default icons & start loops
   $("icon-play").innerHTML = ICONS.play;
   $("mini-icon-play").innerHTML = ICONS.play;
   $("icon-like").innerHTML = ICONS.heart;
   $("icon-repeat").innerHTML = ICONS.repeat;
   $("icon-vol").innerHTML = ICONS.vol;
 
+  applyStaticTranslations();
   connectWs();
   requestAnimationFrame(tickProgress);
 })();

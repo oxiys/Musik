@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { NowPlaying } from "state.slint";
+import { I18n } from "i18n.slint";
 import { AppleIcon } from "components/icons.slint";
 
 component TrayMenuRow inherits Rectangle {
@@ -149,13 +150,13 @@ export component TrayMenuWindow inherits Window {
 
                 TrayMenuRow {
                     icon: "restore";
-                    label: "Apri Musik";
+                    label: I18n.tray-open;
                     clicked => { root.open-app(); }
                 }
                 TrayMenuRow {
                     icon: "mini";
                     label: "Dynamic Island";
-                    status: root.mini-visible ? "Attiva" : "Spenta";
+                    status: root.mini-visible ? I18n.tray-island-on : I18n.tray-island-off;
                     status-accent: root.mini-visible;
                     clicked => { root.toggle-island(); }
                 }
@@ -168,7 +169,7 @@ export component TrayMenuWindow inherits Window {
                 }
                 TrayMenuRow {
                     icon: (NowPlaying.muted || NowPlaying.volume <= 0.01) ? "volume-mute" : "volume";
-                    label: (NowPlaying.muted || NowPlaying.volume <= 0.01) ? "Riattiva audio" : "Disattiva audio";
+                    label: (NowPlaying.muted || NowPlaying.volume <= 0.01) ? I18n.tray-unmute : I18n.tray-mute;
                     status: (NowPlaying.muted || NowPlaying.volume <= 0.01)
                         ? "Muto"
                         : "\{round(NowPlaying.volume * 100)}%";
@@ -181,7 +182,7 @@ export component TrayMenuWindow inherits Window {
 
             TrayMenuRow {
                 icon: "close";
-                label: "Esci da Musik";
+                label: I18n.tray-quit;
                 danger: true;
                 clicked => { root.quit-app(); }
             }

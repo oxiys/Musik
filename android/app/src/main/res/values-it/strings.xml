@@ -162,6 +162,7 @@
     <string name="settings_island_grant_btn">Consenti sovrapposizione</string>
     <string name="settings_open_connect">Apri Musik Connect</string>
     <string name="settings_language">Lingua</string>
+    <string name="settings_language_system">Sistema</string>
     <string name="settings_language_auto">Automatica (Sistema: %1$s)</string>
     <string name="settings_version">Versione %1$s</string>
     <string name="settings_import_section">Importazione e backup</string>

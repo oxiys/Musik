@@ -536,6 +536,10 @@ pub struct AppUpdateInfo {
     pub html_url: String,
     pub asset_name: String,
     pub asset_size_bytes: u64,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub checksums_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -829,7 +833,7 @@ impl Default for AppSettings {
             ytdlp_confirmed: false,
             last_health_check_utc: 0,
             last_update_check_utc: 0,
-            language: String::from("it"),
+            language: String::from("system"),
             remote_enabled: true,
             remote_port: default_remote_port(),
             remote_token: String::new(),

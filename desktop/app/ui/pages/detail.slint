@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppUi } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { PillButton, PrimaryButton } from "../components/glass-panel.slint";
 import { GlassSearchInput } from "../components/controls.slint";
 import { AppleIcon } from "../components/icons.slint";
@@ -80,7 +81,7 @@ export component CollectionDetailPage inherits Rectangle {
 
                 Text {
                     text: AppUi.detail-kind == "album" ? "ALBUM"
-                        : AppUi.detail-kind == "local" ? "PLAYLIST LOCALE"
+                        : AppUi.detail-kind == "local" ? I18n.detail-local-badge
                         : "PLAYLIST";
                     font-family: Theme.font-sans;
                     font-size: Theme.caption;
@@ -120,33 +121,33 @@ export component CollectionDetailPage inherits Rectangle {
                     alignment: start;
 
                     PrimaryButton {
-                        label: "Riproduci";
+                        label: I18n.play;
                         icon: "play";
                         enabled: AppUi.detail-tracks.length > 0;
                         clicked => { AppUi.play-detail-all(false); }
                     }
 
                     PillButton {
-                        label: "Casuale";
+                        label: I18n.shuffle;
                         icon: "shuffle";
                         clicked => { AppUi.play-detail-all(true); }
                     }
 
                     if AppUi.detail-kind != "local" : PillButton {
-                        label: AppUi.detail-saved ? "Salvato" : "Salva in libreria";
+                        label: AppUi.detail-saved ? I18n.detail-saved : I18n.detail-save;
                         icon: AppUi.detail-saved ? "heart-filled" : "heart";
                         selected: AppUi.detail-saved;
                         clicked => { AppUi.toggle-save-detail(); }
                     }
 
                     if AppUi.detail-kind == "local" : PillButton {
-                        label: "Rinomina";
+                        label: I18n.rename;
                         icon: "edit";
                         clicked => { AppUi.rename-playlist-dialog-open = true; }
                     }
 
                     if AppUi.detail-kind == "local" : PillButton {
-                        label: "Elimina";
+                        label: I18n.delete;
                         icon: "trash";
                         clicked => { AppUi.delete-local-playlist(AppUi.active-local-playlist-id); }
                     }
@@ -164,7 +165,7 @@ export component CollectionDetailPage inherits Rectangle {
                 min-width: 200px;
                 preferred-width: 300px;
                 max-width: 340px;
-                placeholder: "Filtra in questa lista…";
+                placeholder: I18n.detail-filter-placeholder;
                 shortcut-hint: "";
                 text: AppUi.detail-filter;
                 edited(val) => { AppUi.apply-detail-filter(val, AppUi.detail-sort); }
@@ -185,10 +186,10 @@ export component CollectionDetailPage inherits Rectangle {
         // Virtualized tracklist (handles 500+ tracks smoothly)
         if AppUi.detail-tracks.length == 0 : EmptyState {
             icon: AppUi.detail-filter != "" ? "search" : "music";
-            title: AppUi.detail-filter != "" ? "Nessun brano trovato" : "Nessun brano";
+            title: AppUi.detail-filter != "" ? I18n.detail-no-tracks-found : I18n.detail-no-tracks;
             subtitle: AppUi.detail-filter != ""
-                ? "Prova a svuotare il filtro per rivedere tutti i brani."
-                : (AppUi.detail-kind == "local" ? "Aggiungi brani dal menu contestuale (clic destro o ⋯)." : "");
+                ? I18n.detail-clear-filter-hint
+                : (AppUi.detail-kind == "local" ? I18n.detail-add-tracks-hint : "");
         }
 
         if AppUi.detail-tracks.length > 0 : ListView {
@@ -221,7 +222,7 @@ export component CollectionDetailPage inherits Rectangle {
         if AppUi.detail-has-more : HorizontalLayout {
             alignment: center;
             PillButton {
-                label: "Carica altri brani";
+                label: I18n.detail-load-more;
                 icon: "down";
                 clicked => { AppUi.load-more-playlist(); }
             }

@@ -2,6 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { TrackRow } from "../models.slint";
 import { AppUi, NowPlaying } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { GlassPanel, IconButton, PillButton } from "../components/glass-panel.slint";
 import { MiniEqBars } from "../components/eq-bars.slint";
 import { SyncedLyricsView } from "../components/lyrics-view.slint";
@@ -160,12 +161,12 @@ export component QueueLyricsPanel inherits GlassPanel {
             HorizontalLayout {
                 spacing: Theme.sp-2;
                 PillButton {
-                    label: "Coda (\{AppUi.queue-items.length})";
+                    label: "\{I18n.queue-tab} (\{AppUi.queue-items.length})";
                     selected: AppUi.queue-panel-tab == 0;
                     clicked => { AppUi.queue-panel-tab = 0; }
                 }
                 PillButton {
-                    label: "Testi";
+                    label: I18n.np-lyrics-tab;
                     selected: AppUi.queue-panel-tab == 1;
                     clicked => { AppUi.queue-panel-tab = 1; }
                 }
@@ -190,7 +191,7 @@ export component QueueLyricsPanel inherits GlassPanel {
                 vertical-stretch: 1;
                 alignment: center;
                 Text {
-                    text: "La coda è vuota";
+                    text: I18n.queue-empty;
                     font-family: Theme.font-sans;
                     font-size: Theme.body;
                     color: Theme.text-3;
@@ -204,7 +205,7 @@ export component QueueLyricsPanel inherits GlassPanel {
                     spacing: 2px;
 
                     if idx == AppUi.queue-radio-start && idx > 0 : Text {
-                        text: "DALLA RADIO";
+                        text: I18n.queue-from-radio;
                         font-family: Theme.font-sans;
                         font-size: 11px;
                         font-weight: 700;
@@ -228,7 +229,7 @@ export component QueueLyricsPanel inherits GlassPanel {
             if AppUi.queue-items.length > 0 : HorizontalLayout {
                 alignment: end;
                 PillButton {
-                    label: "Svuota coda";
+                    label: I18n.queue-clear;
                     clicked => { AppUi.clear-queue(); }
                 }
             }

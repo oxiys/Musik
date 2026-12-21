@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { AppUi, NowPlaying, SettingsState } from "state.slint";
+import { I18n } from "i18n.slint";
 import { CoverBackdrop } from "components/backdrop.slint";
 import { IconButton } from "components/glass-panel.slint";
 import { AppleIcon } from "components/icons.slint";
@@ -433,7 +434,7 @@ component ZenSidebarContent inherits Rectangle {
                 alignment: center;
                 ZenEssentialTile {
                     icon: "search";
-                    label: "Cerca";
+                    label: I18n.nav-search;
                     rail: true;
                     active: AppUi.active-page == "search";
                     clicked => { root.open-search(); }
@@ -471,7 +472,7 @@ component ZenSidebarContent inherits Rectangle {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: AppUi.search-query != "" ? AppUi.search-query : "Cerca brani, artisti…";
+                        text: AppUi.search-query != "" ? AppUi.search-query : I18n.search-placeholder;
                         font-family: Theme.font-sans;
                         font-size: 12.5px;
                         color: AppUi.search-query != "" ? Theme.text-1 : Theme.text-3;
@@ -508,7 +509,7 @@ component ZenSidebarContent inherits Rectangle {
                     alignment: center;
                     ZenEssentialTile {
                         icon: "home";
-                        label: "Home";
+                        label: I18n.nav-home;
                         rail: true;
                         active: AppUi.active-page == "home";
                         clicked => { AppUi.navigate("home"); }
@@ -518,7 +519,7 @@ component ZenSidebarContent inherits Rectangle {
                     alignment: center;
                     ZenEssentialTile {
                         icon: "explore";
-                        label: "Esplora";
+                        label: I18n.nav-explore;
                         rail: true;
                         active: AppUi.active-page == "explore";
                         clicked => { AppUi.navigate("explore"); }
@@ -528,7 +529,7 @@ component ZenSidebarContent inherits Rectangle {
                     alignment: center;
                     ZenEssentialTile {
                         icon: AppUi.active-page == "liked" ? "heart-filled" : "heart";
-                        label: "Mi piace";
+                        label: I18n.nav-liked;
                         badge: AppUi.liked-tracks.length > 0 ? "\{AppUi.liked-tracks.length}" : "";
                         rail: true;
                         active: AppUi.active-page == "liked";
@@ -539,7 +540,7 @@ component ZenSidebarContent inherits Rectangle {
                     alignment: center;
                     ZenEssentialTile {
                         icon: "recent";
-                        label: "Recenti";
+                        label: I18n.nav-recent;
                         rail: true;
                         active: AppUi.active-page == "recent";
                         clicked => { AppUi.navigate("recent"); }
@@ -557,7 +558,7 @@ component ZenSidebarContent inherits Rectangle {
                     ZenEssentialTile {
                         horizontal-stretch: 1;
                         icon: "home";
-                        label: "Home";
+                        label: I18n.nav-home;
                         rail: false;
                         active: AppUi.active-page == "home";
                         clicked => { AppUi.navigate("home"); }
@@ -565,7 +566,7 @@ component ZenSidebarContent inherits Rectangle {
                     ZenEssentialTile {
                         horizontal-stretch: 1;
                         icon: "explore";
-                        label: "Esplora";
+                        label: I18n.nav-explore;
                         rail: false;
                         active: AppUi.active-page == "explore";
                         clicked => { AppUi.navigate("explore"); }
@@ -576,7 +577,7 @@ component ZenSidebarContent inherits Rectangle {
                     ZenEssentialTile {
                         horizontal-stretch: 1;
                         icon: AppUi.active-page == "liked" ? "heart-filled" : "heart";
-                        label: "Mi piace";
+                        label: I18n.nav-liked;
                         badge: AppUi.liked-tracks.length > 0 ? "\{AppUi.liked-tracks.length}" : "";
                         rail: false;
                         active: AppUi.active-page == "liked";
@@ -585,7 +586,7 @@ component ZenSidebarContent inherits Rectangle {
                     ZenEssentialTile {
                         horizontal-stretch: 1;
                         icon: "recent";
-                        label: "Recenti";
+                        label: I18n.nav-recent;
                         rail: false;
                         active: AppUi.active-page == "recent";
                         clicked => { AppUi.navigate("recent"); }
@@ -603,7 +604,7 @@ component ZenSidebarContent inherits Rectangle {
                 padding-right: rail ? 0px : 2px;
 
                 if !rail : Text {
-                    text: "PLAYLIST";
+                    text: I18n.nav-playlists;
                     font-family: Theme.font-sans;
                     font-size: 10px;
                     font-weight: 700;
@@ -671,7 +672,7 @@ component ZenSidebarContent inherits Rectangle {
                                 }
                                 Text {
                                     horizontal-stretch: 1;
-                                    text: "Crea una playlist";
+                                    text: I18n.nav-create-playlist;
                                     font-family: Theme.font-sans;
                                     font-size: 12.5px;
                                     font-weight: 600;
@@ -724,7 +725,7 @@ component ZenSidebarContent inherits Rectangle {
 
                 ZenEssentialTile {
                     icon: "settings";
-                    label: "Impostazioni";
+                    label: I18n.nav-settings;
                     rail: true;
                     active: AppUi.active-page == "settings";
                     dot-color: SettingsState.update-available ? Theme.accent
@@ -770,7 +771,7 @@ component ZenSidebarContent inherits Rectangle {
 
                     Text {
                         horizontal-stretch: 1;
-                        text: "Impostazioni";
+                        text: I18n.nav-settings;
                         font-family: Theme.font-sans;
                         font-size: 12.5px;
                         font-weight: AppUi.active-page == "settings" ? 700 : 500;
@@ -1142,7 +1143,7 @@ export component AppWindow inherits Window {
                                         y: (parent.height - self.height) / 2;
                                         horizontal-stretch: 1;
                                         max-width: 560px;
-                                        placeholder: "Cerca brani, album, artisti, playlist…";
+                                        placeholder: I18n.search-placeholder;
                                         shortcut-hint: "Ctrl+F";
                                         text <=> AppUi.search-query;
                                         inline-suffix: AppUi.search-inline-suffix;
@@ -1207,7 +1208,7 @@ export component AppWindow inherits Window {
                                 }
                                 if AppUi.active-page == "explore" : PageTransition {
                                     ShelfFeedPage {
-                                        heading: "Esplora";
+                                        heading: I18n.nav-explore;
                                         loading: AppUi.explore-loading;
                                         error-msg: AppUi.explore-error;
                                         shelves: AppUi.explore-shelves;
@@ -1222,8 +1223,8 @@ export component AppWindow inherits Window {
                                         heading: "Mi piace";
                                         meta-text: AppUi.liked-meta;
                                         empty-icon: "heart";
-                                        empty-title: "Nessun brano nei Mi piace";
-                                        empty-subtitle: "Tocca il cuore su un brano per salvarlo nella tua libreria locale.";
+                                        empty-title: I18n.liked-empty-title;
+                                        empty-subtitle: I18n.liked-empty-sub;
                                         tracks: AppUi.liked-tracks;
                                         show-saved-collections: true;
                                         play-index(i) => { AppUi.play-liked-track(i); }
@@ -1234,8 +1235,8 @@ export component AppWindow inherits Window {
                                         heading: "Ascoltati di recente";
                                         meta-text: AppUi.recent-meta;
                                         empty-icon: "recent";
-                                        empty-title: "Nessun ascolto recente";
-                                        empty-subtitle: "I brani riprodotti compariranno qui automaticamente.";
+                                        empty-title: I18n.recent-empty-title;
+                                        empty-subtitle: I18n.recent-empty-sub;
                                         tracks: AppUi.recent-tracks;
                                         play-index(i) => { AppUi.play-recent-track(i); }
                                     }

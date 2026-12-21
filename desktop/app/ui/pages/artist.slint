@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppUi } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { GlassPanel, PillButton, PrimaryButton } from "../components/glass-panel.slint";
 import { ListRow } from "../components/list-row.slint";
 import { MediaShelf } from "../components/media-shelf.slint";
@@ -76,13 +77,13 @@ export component ArtistPage inherits Rectangle {
                         spacing: Theme.sp-2;
                         alignment: start;
                         PrimaryButton {
-                            label: "Riproduci";
+                            label: I18n.play;
                             icon: "play";
                             enabled: AppUi.artist-tracks.length > 0;
                             clicked => { AppUi.play-artist-top(); }
                         }
                         PillButton {
-                            label: "Avvia radio artista";
+                            label: I18n.artist-start-radio;
                             icon: "radio";
                             clicked => { AppUi.play-artist-radio(); }
                         }
@@ -95,10 +96,10 @@ export component ArtistPage inherits Rectangle {
                 spacing: Theme.sp-2;
                 alignment: start;
 
-                PillButton { label: "Panoramica"; selected: root.section-tab == 0; clicked => { root.section-tab = 0; } }
-                if AppUi.artist-albums.length > 0 : PillButton { label: "Album (\{AppUi.artist-albums.length})"; selected: root.section-tab == 1; clicked => { root.section-tab = 1; } }
-                if AppUi.artist-singles.length > 0 : PillButton { label: "Singoli ed EP (\{AppUi.artist-singles.length})"; selected: root.section-tab == 2; clicked => { root.section-tab = 2; } }
-                if AppUi.artist-similar.length > 0 : PillButton { label: "Artisti simili"; selected: root.section-tab == 3; clicked => { root.section-tab = 3; } }
+                PillButton { label: I18n.artist-overview; selected: root.section-tab == 0; clicked => { root.section-tab = 0; } }
+                if AppUi.artist-albums.length > 0 : PillButton { label: "\{I18n.artist-albums} (\{AppUi.artist-albums.length})"; selected: root.section-tab == 1; clicked => { root.section-tab = 1; } }
+                if AppUi.artist-singles.length > 0 : PillButton { label: "\{I18n.artist-singles} (\{AppUi.artist-singles.length})"; selected: root.section-tab == 2; clicked => { root.section-tab = 2; } }
+                if AppUi.artist-similar.length > 0 : PillButton { label: I18n.artist-similar; selected: root.section-tab == 3; clicked => { root.section-tab = 3; } }
             }
 
             if root.section-tab == 0 && AppUi.artist-tracks.length > 0 : VerticalLayout {
@@ -107,14 +108,14 @@ export component ArtistPage inherits Rectangle {
                 HorizontalLayout {
                     alignment: space-between;
                     Text {
-                        text: "Brani più popolari";
+                        text: I18n.artist-popular;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
                         color: Theme.text-1;
                     }
                     if AppUi.artist-tracks.length > 5 : PillButton {
-                        label: AppUi.artist-show-all-tracks ? "Mostra meno" : "Mostra altri";
+                        label: AppUi.artist-show-all-tracks ? I18n.artist-show-less : I18n.artist-show-more;
                         clicked => { AppUi.artist-show-all-tracks = !AppUi.artist-show-all-tracks; }
                     }
                 }
@@ -148,19 +149,19 @@ export component ArtistPage inherits Rectangle {
             }
 
             if (root.section-tab == 0 || root.section-tab == 1) && AppUi.artist-albums.length > 0 : MediaShelf {
-                title: "Album";
+                title: I18n.artist-albums;
                 items: AppUi.artist-albums;
                 card-clicked(k, id) => { AppUi.open-card(k, id); }
             }
 
             if (root.section-tab == 0 || root.section-tab == 2) && AppUi.artist-singles.length > 0 : MediaShelf {
-                title: "Singoli ed EP";
+                title: I18n.artist-singles;
                 items: AppUi.artist-singles;
                 card-clicked(k, id) => { AppUi.open-card(k, id); }
             }
 
             if (root.section-tab == 0 || root.section-tab == 3) && AppUi.artist-similar.length > 0 : MediaShelf {
-                title: "Artisti simili";
+                title: I18n.artist-similar;
                 items: AppUi.artist-similar;
                 card-clicked(k, id) => { AppUi.open-card(k, id); }
             }
@@ -170,7 +171,7 @@ export component ArtistPage inherits Rectangle {
                     padding: Theme.sp-4;
                     spacing: Theme.sp-2;
                     Text {
-                        text: "Informazioni";
+                        text: I18n.artist-about;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;

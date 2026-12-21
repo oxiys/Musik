@@ -1,16 +1,21 @@
 use futures_util::StreamExt;
 use glassmusic_core::AppUpdateInfo;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::path::Path;
 use tokio::io::AsyncWriteExt;
 
-const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/oxiys/Musik/releases/latest";
+const RELEASES_LIST_URL: &str = "https://api.github.com/repos/oxiys/Musik/releases?per_page=8";
 
 #[derive(Debug, Deserialize)]
 struct GithubRelease {
     tag_name: String,
     #[serde(default)]
     body: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
     #[serde(default)]
     html_url: String,
     #[serde(default)]
@@ -23,9 +28,11 @@ struct GithubAsset {
     browser_download_url: String,
     #[serde(default)]
     size: u64,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
-/// Parses `"v0.1.11"`, `"0.1.11-beta"`, etc. into `(major, minor, patch)`.
+/// Parses `"v0.1.12"`, `"0.1.12-beta"`, etc. into `(major, minor, patch)`.
 pub fn parse_semver(raw: &str) -> Option<(u32, u32, u32)> {
     let trimmed = raw.trim().trim_start_matches(['v', 'V']);
     let core = trimmed.split(['-', '+']).next()?;
@@ -49,14 +56,134 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
     }
 }
 
+fn is_valid_sha256_hex(raw: &str) -> bool {
+    raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn parse_github_sha256_digest(digest: Option<&str>) -> Option<String> {
+    let hex = digest?.trim().strip_prefix("sha256:")?.trim();
+    is_valid_sha256_hex(hex).then(|| hex.to_ascii_lowercase())
+}
+
+/// Extracts the lowercase 64-char SHA-256 hex digest for `asset_name` from standard `sha256sum` output.
+pub fn parse_sha256sums(body: &str, asset_name: &str) -> Option<String> {
+    let target = asset_name.trim().to_ascii_lowercase();
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.splitn(2, char::is_whitespace);
+        let hash = parts.next()?.trim();
+        if !is_valid_sha256_hex(hash) {
+            continue;
+        }
+        let raw_name = parts.next()?.trim().trim_start_matches('*');
+        let file_name = raw_name
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(raw_name)
+            .to_ascii_lowercase();
+        if file_name == target {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+pub fn is_trusted_github_https_url(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = parsed.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    host == "github.com" || host.ends_with(".githubusercontent.com")
+}
+
+fn to_hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Picks the newest non-draft, non-prerelease release that ships a Windows `.zip` asset.
+/// Skips Android-only releases so Windows users are never prompted for an unavailable update.
+fn pick_windows_release(
+    releases: &[GithubRelease],
+    current_version: &str,
+) -> Option<AppUpdateInfo> {
+    for rel in releases {
+        if rel.draft || rel.prerelease {
+            continue;
+        }
+        let Some(zip_asset) = rel.assets.iter().find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            lower.ends_with(".zip")
+                && (lower.contains("windows") || lower.contains("win"))
+                && !a.browser_download_url.is_empty()
+        }) else {
+            continue;
+        };
+
+        if !is_newer_version(&rel.tag_name, current_version) {
+            return None;
+        }
+
+        let checksums_url = rel
+            .assets
+            .iter()
+            .find(|a| {
+                a.name.eq_ignore_ascii_case("SHA256SUMS.txt")
+                    && is_trusted_github_https_url(&a.browser_download_url)
+            })
+            .map(|a| a.browser_download_url.clone());
+
+        let clean_ver = rel
+            .tag_name
+            .trim()
+            .trim_start_matches(['v', 'V'])
+            .to_owned();
+        let html_url = if rel.html_url.is_empty() {
+            format!(
+                "https://github.com/oxiys/Musik/releases/tag/{}",
+                rel.tag_name
+            )
+        } else {
+            rel.html_url.clone()
+        };
+
+        return Some(AppUpdateInfo {
+            version: clean_ver,
+            tag: rel.tag_name.clone(),
+            changelog: rel.body.trim().to_owned(),
+            download_url: is_trusted_github_https_url(&zip_asset.browser_download_url)
+                .then(|| zip_asset.browser_download_url.clone()),
+            html_url,
+            asset_name: zip_asset.name.clone(),
+            asset_size_bytes: zip_asset.size,
+            sha256: parse_github_sha256_digest(zip_asset.digest.as_deref()),
+            checksums_url,
+        });
+    }
+    None
+}
+
 /// Checks GitHub Releases once (zero polling). Returns `Ok(Some(info))` only when a strictly
-/// newer version is published; `Ok(None)` when already up to date.
+/// newer Windows release is published; `Ok(None)` when already up to date.
 pub async fn check_latest_release(
     http: &reqwest::Client,
     current_version: &str,
 ) -> Result<Option<AppUpdateInfo>, String> {
     let resp = http
-        .get(LATEST_RELEASE_URL)
+        .get(RELEASES_LIST_URL)
         .header(
             reqwest::header::USER_AGENT,
             format!("Musik-Desktop/{current_version}"),
@@ -70,56 +197,71 @@ pub async fn check_latest_release(
         return Err(format!("GitHub API HTTP {}", resp.status().as_u16()));
     }
 
-    let rel: GithubRelease = resp
+    let releases: Vec<GithubRelease> = resp
         .json()
         .await
         .map_err(|e| format!("Risposta GitHub non valida: {e}"))?;
 
-    if !is_newer_version(&rel.tag_name, current_version) {
-        return Ok(None);
-    }
-
-    let zip_asset = rel.assets.iter().find(|a| {
-        let lower = a.name.to_ascii_lowercase();
-        lower.ends_with(".zip") && (lower.contains("windows") || lower.contains("win"))
-    });
-
-    let clean_ver = rel
-        .tag_name
-        .trim()
-        .trim_start_matches(['v', 'V'])
-        .to_owned();
-    let html_url = if rel.html_url.is_empty() {
-        format!(
-            "https://github.com/oxiys/Musik/releases/tag/{}",
-            rel.tag_name
-        )
-    } else {
-        rel.html_url
-    };
-
-    Ok(Some(AppUpdateInfo {
-        version: clean_ver,
-        tag: rel.tag_name,
-        changelog: rel.body.trim().to_owned(),
-        download_url: zip_asset.map(|a| a.browser_download_url.clone()),
-        html_url,
-        asset_name: zip_asset.map(|a| a.name.clone()).unwrap_or_default(),
-        asset_size_bytes: zip_asset.map(|a| a.size).unwrap_or(0),
-    }))
+    Ok(pick_windows_release(&releases, current_version))
 }
 
-/// Streams the Windows ZIP release into `%TEMP%\MusikUpdate\` and stages a detached PowerShell
-/// swap script that waits for this process to exit, extracts the new binary, and relaunches Musik.
+async fn resolve_expected_sha256(
+    http: &reqwest::Client,
+    current_version: &str,
+    info: &AppUpdateInfo,
+) -> Result<String, String> {
+    if let Some(ref checksums_url) = info.checksums_url {
+        if !is_trusted_github_https_url(checksums_url) {
+            return Err(String::from("URL checksum non attendibile"));
+        }
+        let resp = http
+            .get(checksums_url)
+            .header(
+                reqwest::header::USER_AGENT,
+                format!("Musik-Desktop/{current_version}"),
+            )
+            .send()
+            .await
+            .map_err(|e| format!("Download SHA256SUMS.txt fallito: {e}"))?;
+        if resp.status().is_success() {
+            let text = resp
+                .text()
+                .await
+                .map_err(|e| format!("Lettura SHA256SUMS.txt fallita: {e}"))?;
+            if let Some(hash) = parse_sha256sums(&text, &info.asset_name) {
+                return Ok(hash);
+            }
+        }
+    }
+
+    info.sha256.clone().ok_or_else(|| {
+        String::from(
+            "Checksum SHA-256 non disponibile per questa release; scarica manualmente da GitHub.",
+        )
+    })
+}
+
+/// Streams the Windows ZIP release into `%TEMP%\MusikUpdate\`, verifies its SHA-256 checksum
+/// (fail-closed), and stages a detached PowerShell swap script that relaunches Musik.
 pub async fn download_and_launch_windows_update<F>(
     http: &reqwest::Client,
     current_version: &str,
-    download_url: &str,
+    info: &AppUpdateInfo,
     mut on_progress: F,
 ) -> Result<(), String>
 where
     F: FnMut(u8),
 {
+    let download_url = info
+        .download_url
+        .as_deref()
+        .ok_or_else(|| String::from("Pacchetto Windows non disponibile"))?;
+    if !is_trusted_github_https_url(download_url) {
+        return Err(String::from("URL di download non attendibile"));
+    }
+
+    let expected_sha256 = resolve_expected_sha256(http, current_version, info).await?;
+
     let stage_dir = std::env::temp_dir().join("MusikUpdate");
     let _ = tokio::fs::remove_dir_all(&stage_dir).await;
     tokio::fs::create_dir_all(&stage_dir)
@@ -147,11 +289,13 @@ where
         .await
         .map_err(|e| format!("Impossibile salvare il pacchetto: {e}"))?;
 
+    let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut last_pct: u8 = 0;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let bytes = chunk.map_err(|e| format!("Errore lettura stream: {e}"))?;
+        hasher.update(&bytes);
         file.write_all(&bytes)
             .await
             .map_err(|e| format!("Errore scrittura disco: {e}"))?;
@@ -168,8 +312,16 @@ where
         .await
         .map_err(|e| format!("Errore flush disco: {e}"))?;
     drop(file);
-    on_progress(100);
 
+    let actual_sha256 = to_hex_lower(&hasher.finalize());
+    if actual_sha256 != expected_sha256 {
+        let _ = tokio::fs::remove_dir_all(&stage_dir).await;
+        return Err(format!(
+            "Verifica SHA-256 fallita (atteso {expected_sha256}, ricevuto {actual_sha256})"
+        ));
+    }
+
+    on_progress(100);
     spawn_windows_swap_script(&stage_dir, &zip_path)
 }
 
@@ -251,11 +403,109 @@ mod tests {
 
     #[test]
     fn test_semver_comparison() {
-        assert_eq!(parse_semver("v0.1.11"), Some((0, 1, 11)));
+        assert_eq!(parse_semver("v0.1.12"), Some((0, 1, 12)));
         assert_eq!(parse_semver("0.2.0-rc1"), Some((0, 2, 0)));
         assert!(is_newer_version("v0.1.12", "0.1.11"));
         assert!(is_newer_version("v0.2.0", "0.1.11"));
-        assert!(!is_newer_version("v0.1.11", "0.1.11"));
+        assert!(!is_newer_version("v0.1.12", "0.1.12"));
         assert!(!is_newer_version("v0.1.10", "0.1.11"));
+    }
+
+    #[test]
+    fn test_pick_windows_release_skips_android_only_draft_and_prerelease() {
+        let hash = "a".repeat(64);
+        let releases = vec![
+            GithubRelease {
+                tag_name: String::from("v0.2.0-beta"),
+                body: String::new(),
+                draft: false,
+                prerelease: true,
+                html_url: String::new(),
+                assets: vec![GithubAsset {
+                    name: String::from("Musik-Windows-x64.zip"),
+                    browser_download_url: String::from(
+                        "https://github.com/oxiys/Musik/releases/download/v0.2.0-beta/Musik-Windows-x64.zip",
+                    ),
+                    size: 100,
+                    digest: None,
+                }],
+            },
+            GithubRelease {
+                tag_name: String::from("v0.1.13"),
+                body: String::new(),
+                draft: false,
+                prerelease: false,
+                html_url: String::new(),
+                assets: vec![GithubAsset {
+                    name: String::from("Musik-arm64.apk"),
+                    browser_download_url: String::from(
+                        "https://github.com/oxiys/Musik/releases/download/v0.1.13/Musik-arm64.apk",
+                    ),
+                    size: 15_000_000,
+                    digest: None,
+                }],
+            },
+            GithubRelease {
+                tag_name: String::from("v0.1.12"),
+                body: String::from("Release notes"),
+                draft: false,
+                prerelease: false,
+                html_url: String::from("https://github.com/oxiys/Musik/releases/tag/v0.1.12"),
+                assets: vec![
+                    GithubAsset {
+                        name: String::from("Musik-Windows-x64.zip"),
+                        browser_download_url: String::from(
+                            "https://github.com/oxiys/Musik/releases/download/v0.1.12/Musik-Windows-x64.zip",
+                        ),
+                        size: 50_000_000,
+                        digest: Some(format!("sha256:{hash}")),
+                    },
+                    GithubAsset {
+                        name: String::from("SHA256SUMS.txt"),
+                        browser_download_url: String::from(
+                            "https://github.com/oxiys/Musik/releases/download/v0.1.12/SHA256SUMS.txt",
+                        ),
+                        size: 200,
+                        digest: None,
+                    },
+                ],
+            },
+        ];
+
+        let picked = pick_windows_release(&releases, "0.1.11").expect("windows release");
+        assert_eq!(picked.version, "0.1.12");
+        assert_eq!(picked.sha256.as_deref(), Some(hash.as_str()));
+        assert!(picked.checksums_url.is_some());
+        assert!(pick_windows_release(&releases, "0.1.12").is_none());
+    }
+
+    #[test]
+    fn test_parse_sha256sums_and_trusted_urls() {
+        let win_hash = "0123456789abcdef".repeat(4);
+        let apk_hash = "fedcba9876543210".repeat(4);
+        let sums = format!(
+            "# comment\n{apk_hash}  Musik-arm64.apk\n{} *release-assets/Musik-Windows-x64.zip\n",
+            win_hash.to_ascii_uppercase()
+        );
+        assert_eq!(
+            parse_sha256sums(&sums, "Musik-Windows-x64.zip").as_deref(),
+            Some(win_hash.as_str())
+        );
+        assert_eq!(
+            parse_sha256sums(&sums, "Musik-arm64.apk").as_deref(),
+            Some(apk_hash.as_str())
+        );
+        assert!(parse_sha256sums(&sums, "other.zip").is_none());
+
+        assert!(is_trusted_github_https_url(
+            "https://github.com/oxiys/Musik/releases/download/v0.1.12/Musik-Windows-x64.zip"
+        ));
+        assert!(is_trusted_github_https_url(
+            "https://objects.githubusercontent.com/some/path"
+        ));
+        assert!(!is_trusted_github_https_url(
+            "http://github.com/oxiys/Musik/releases/download/v0.1.12/Musik-Windows-x64.zip"
+        ));
+        assert!(!is_trusted_github_https_url("https://evil.example/a.zip"));
     }
 }

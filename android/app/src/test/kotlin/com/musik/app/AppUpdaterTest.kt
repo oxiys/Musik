@@ -4,6 +4,9 @@ import com.musik.app.data.GitHubAssetDto
 import com.musik.app.data.GitHubReleaseDto
 import com.musik.app.data.formatReleaseChangelog
 import com.musik.app.data.isNewerVersion
+import com.musik.app.data.isTrustedGitHubHttpsUrl
+import com.musik.app.data.parseGitHubSha256Digest
+import com.musik.app.data.parseSha256Sums
 import com.musik.app.data.pickAndroidRelease
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,19 +33,45 @@ class AppUpdaterTest {
             GitHubReleaseDto(
                 tagName = "v0.2.0-beta",
                 prerelease = true,
-                assets = listOf(GitHubAssetDto("Musik-arm64.apk", 14_000_000L, "https://example/beta.apk")),
+                assets = listOf(
+                    GitHubAssetDto(
+                        "Musik-arm64.apk",
+                        14_000_000L,
+                        "https://github.com/oxiys/Musik/releases/download/v0.2.0-beta/Musik-arm64.apk",
+                    ),
+                ),
             ),
             GitHubReleaseDto(
                 tagName = "v0.1.11",
-                assets = listOf(GitHubAssetDto("Musik-Windows-x64.zip", 60_000_000L, "https://example/win.zip")),
+                assets = listOf(
+                    GitHubAssetDto(
+                        "Musik-Windows-x64.zip",
+                        60_000_000L,
+                        "https://github.com/oxiys/Musik/releases/download/v0.1.11/Musik-Windows-x64.zip",
+                    ),
+                ),
             ),
             GitHubReleaseDto(
                 tagName = "v0.1.10",
                 name = "Musik v0.1.10 (Android)",
                 body = "### Novità\n- **Updater** integrato",
                 assets = listOf(
-                    GitHubAssetDto("Musik-Windows-x64.zip", 60_000_000L, "https://example/win.zip"),
-                    GitHubAssetDto("Musik-arm64.apk", 14_300_000L, "https://example/musik.apk"),
+                    GitHubAssetDto(
+                        "Musik-Windows-x64.zip",
+                        60_000_000L,
+                        "https://github.com/oxiys/Musik/releases/download/v0.1.10/Musik-Windows-x64.zip",
+                    ),
+                    GitHubAssetDto(
+                        "Musik-arm64.apk",
+                        14_300_000L,
+                        "https://github.com/oxiys/Musik/releases/download/v0.1.10/Musik-arm64.apk",
+                        digest = "sha256:${"a".repeat(64)}",
+                    ),
+                    GitHubAssetDto(
+                        "SHA256SUMS.txt",
+                        200L,
+                        "https://github.com/oxiys/Musik/releases/download/v0.1.10/SHA256SUMS.txt",
+                    ),
                 ),
             ),
         )
@@ -50,11 +79,28 @@ class AppUpdaterTest {
         val picked = pickAndroidRelease(releases, "0.1.9")
         assertNotNull(picked)
         assertEquals("0.1.10", picked!!.version)
-        assertEquals("https://example/musik.apk", picked.apkUrl)
+        assertEquals("https://github.com/oxiys/Musik/releases/download/v0.1.10/Musik-arm64.apk", picked.apkUrl)
         assertEquals(14_300_000L, picked.apkSizeBytes)
+        assertEquals("a".repeat(64), picked.sha256)
+        assertNotNull(picked.checksumsUrl)
 
         assertNull(pickAndroidRelease(releases, "0.1.10"))
         assertNull(pickAndroidRelease(releases, "0.1.11"))
+    }
+
+    @Test
+    fun parsesSha256SumsAndValidatesTrustedUrls() {
+        val apkHash = "0123456789abcdef".repeat(4)
+        val sums = "# header\n${apkHash.uppercase()} *release-assets/Musik-arm64.apk\n"
+        assertEquals(apkHash, parseSha256Sums(sums, "Musik-arm64.apk"))
+        assertNull(parseSha256Sums(sums, "other.apk"))
+        assertEquals(apkHash, parseGitHubSha256Digest("sha256:$apkHash"))
+        assertNull(parseGitHubSha256Digest("sha256:short"))
+
+        assertTrue(isTrustedGitHubHttpsUrl("https://github.com/oxiys/Musik/releases/download/v0.1.12/Musik-arm64.apk"))
+        assertTrue(isTrustedGitHubHttpsUrl("https://objects.githubusercontent.com/file"))
+        assertFalse(isTrustedGitHubHttpsUrl("http://github.com/oxiys/Musik/releases/download/v0.1.12/Musik-arm64.apk"))
+        assertFalse(isTrustedGitHubHttpsUrl("https://evil.example/Musik-arm64.apk"))
     }
 
     @Test

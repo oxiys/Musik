@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { I18n } from "../i18n.slint";
 import { PrimaryButton } from "glass-panel.slint";
 import { AppleIcon } from "icons.slint";
 
@@ -25,7 +26,7 @@ export component SkeletonShelf inherits VerticalLayout {
 
 export component EmptyState inherits VerticalLayout {
     in property <string> icon: "music";
-    in property <string> title: "Nessun elemento";
+    in property <string> title: I18n.no-items;
     in property <string> subtitle: "";
     alignment: center;
     spacing: Theme.sp-3;
@@ -83,7 +84,7 @@ export component ErrorState inherits VerticalLayout {
     HorizontalLayout {
         alignment: center;
         PrimaryButton {
-            label: "Riprova";
+            label: I18n.retry;
             icon: "refresh";
             clicked => { root.retry(); }
         }

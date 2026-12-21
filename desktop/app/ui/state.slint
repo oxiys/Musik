@@ -4,8 +4,8 @@ import { TrackRow, ShelfSection, CardItem, LyricRow, PlaylistSummary, SavedColle
 export global NowPlaying {
     in-out property <bool> has-track: false;
     in-out property <string> track-id: "";
-    in-out property <string> title: "Nessun brano";
-    in-out property <string> artist: "Scegli qualcosa da ascoltare";
+    in-out property <string> title: "No track";
+    in-out property <string> artist: "Pick something to listen to";
     in-out property <string> album: "";
     in-out property <string> album-id: "";
     in-out property <string> artist-id: "";
@@ -80,6 +80,7 @@ export global LyricsState {
 }
 
 export global SettingsState {
+    in-out property <int> language-mode: 0;       // 0=System, 1=English, 2=Italiano
     in-out property <int> theme-mode: 0;          // 0=System, 1=Dark, 2=Light
     in-out property <int> accent-mode: 0;         // 0=Dynamic, 1=Musik, 2=System
     in-out property <int> cover-intensity: 80;    // 0..=100
@@ -102,8 +103,8 @@ export global SettingsState {
     in-out property <int> mini-size: 1;           // 0=Pill, 1=Card, 2=Square
     in-out property <string> storage-img-text: "0 MB";
     in-out property <string> storage-db-text: "0 KB";
-    in-out property <string> app-version: "0.1.11";
-    in-out property <string> last-extract-source: "Nessuna riproduzione";
+    in-out property <string> app-version: "0.1.13";
+    in-out property <string> last-extract-source: "None yet";
 
     // Silent GitHub Releases updater (lazy 30-day cadence + manual check)
     in-out property <bool> update-dialog-open: false;
@@ -122,7 +123,7 @@ export global SettingsState {
     in-out property <bool> remote-listening: false;
     in-out property <string> remote-addr: "";
     in-out property <string> remote-pair-url: "";
-    in-out property <string> remote-status-text: "Avvio…";
+    in-out property <string> remote-status-text: "Starting…";
     in-out property <int> remote-clients-count: 0;
     in-out property <image> remote-qr;
     in-out property <bool> remote-has-qr: false;
@@ -135,6 +136,7 @@ export global SettingsState {
     in-out property <bool> import-into-favorites: false;
     in-out property <string> import-url: "";
 
+    callback apply-language-mode(int);
     callback apply-theme-mode(int);
     callback apply-accent-mode(int);
     callback apply-cover-intensity(int);

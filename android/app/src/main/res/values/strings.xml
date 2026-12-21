@@ -162,6 +162,7 @@
     <string name="settings_island_grant_btn">Grant overlay permission</string>
     <string name="settings_open_connect">Open Musik Connect</string>
     <string name="settings_language">Language</string>
+    <string name="settings_language_system">System</string>
     <string name="settings_language_auto">Automatic (System: %1$s)</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_import_section">Import &amp; Backup</string>

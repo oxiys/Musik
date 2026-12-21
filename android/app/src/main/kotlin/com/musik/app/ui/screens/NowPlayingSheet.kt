@@ -1,7 +1,6 @@
 package com.musik.app.ui.screens
 
-import android.content.Context
-import android.graphics.Color as AndroidColor
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -11,6 +10,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,136 +82,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.musik.app.R
 import com.musik.app.data.RepeatMode
 import com.musik.app.data.Track
 import com.musik.app.data.formatDurationMs
 import com.musik.app.playback.LocalPlaybackState
+import com.musik.app.ui.components.CoverMoodPalette
 import com.musik.app.ui.components.Mp3SyncedLyricsList
 import com.musik.app.ui.components.MusikArtwork
 import com.musik.app.ui.components.MusikIcons
 import com.musik.app.ui.components.SectionHeader
 import com.musik.app.ui.components.TrackRowItem
 import com.musik.app.ui.components.artistLabel
+import com.musik.app.ui.components.extractCoverMoodPalette
 import com.musik.app.ui.components.pressScale
 import com.musik.app.ui.components.slowMarquee
 import com.musik.app.ui.theme.MusikColors
 import com.musik.app.ui.theme.MusikRadii
 import com.musik.app.ui.theme.TABULAR_NUMS
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
-
-private data class CoverMoodPalette(
-    val primary: Color,
-    val secondary: Color,
-)
-
-/**
- * Ultra-lean dynamic color extractor (<0.4ms on Dispatchers.Default, 24x24 software bitmap = 2.3 KB
- * transient memory, immediately released — zero full-screen blur framebuffers, zero steady-state CPU).
- */
-private suspend fun extractCoverMoodPalette(
-    context: Context,
-    url: String,
-    fallback: Color,
-): CoverMoodPalette = withContext(Dispatchers.Default) {
-    val defaultPalette = CoverMoodPalette(
-        primary = fallback,
-        secondary = Color(0xFF28182E),
-    )
-    if (url.isBlank()) return@withContext defaultPalette
-
-    val bmp = runCatching {
-        val loader = SingletonImageLoader.get(context)
-        val req = ImageRequest.Builder(context)
-            .data(url)
-            .size(24, 24)
-            .allowHardware(false)
-            .build()
-        loader.execute(req).image?.toBitmap()
-    }.getOrNull() ?: return@withContext defaultPalette
-
-    val w = bmp.width
-    val h = bmp.height
-    if (w <= 0 || h <= 0) return@withContext defaultPalette
-
-    val hsv = FloatArray(3)
-    var bestPrimaryScore = -1f
-    var bestPrimaryColor = 0
-    var bestSecondaryScore = -1f
-    var bestSecondaryColor = 0
-    var rSum = 0L
-    var gSum = 0L
-    var bSum = 0L
-    var count = 0L
-
-    for (y in 0 until h) {
-        for (x in 0 until w) {
-            val px = bmp.getPixel(x, y)
-            if (AndroidColor.alpha(px) < 180) continue
-            val r = AndroidColor.red(px)
-            val g = AndroidColor.green(px)
-            val b = AndroidColor.blue(px)
-            rSum += r
-            gSum += g
-            bSum += b
-            count++
-
-            AndroidColor.RGBToHSV(r, g, b, hsv)
-            val sat = hsv[1]
-            val bri = hsv[2]
-            if (bri < 0.14f || bri > 0.96f) continue
-            // Favor rich mid-bright hues over washed-out grays
-            val score = sat * 2.2f + (1f - abs(bri - 0.56f)) * 0.8f
-            if (score > bestPrimaryScore) {
-                bestPrimaryScore = score
-                bestPrimaryColor = px
-            }
-            // Sample lower/right hemisphere for a distinct secondary mood bloom
-            if (y >= h / 2 && score > bestSecondaryScore) {
-                bestSecondaryScore = score
-                bestSecondaryColor = px
-            }
-        }
-    }
-
-    if (count == 0L) return@withContext defaultPalette
-
-    fun calibrate(argb: Int, minSat: Float, maxSat: Float, minVal: Float, maxVal: Float, hueShift: Float = 0f): Color {
-        val outHsv = FloatArray(3)
-        AndroidColor.colorToHSV(argb, outHsv)
-        outHsv[0] = (outHsv[0] + hueShift + 360f) % 360f
-        if (outHsv[1] < 0.10f) {
-            // Near-monochrome artwork: use a refined moody slate/plum tint instead of muddy gray
-            return Color(AndroidColor.HSVToColor(floatArrayOf(228f, 0.24f, outHsv[2].coerceIn(0.32f, 0.50f))))
-        }
-        outHsv[1] = outHsv[1].coerceIn(minSat, maxSat)
-        outHsv[2] = outHsv[2].coerceIn(minVal, maxVal)
-        return Color(AndroidColor.HSVToColor(outHsv))
-    }
-
-    val avgArgb = AndroidColor.rgb((rSum / count).toInt(), (gSum / count).toInt(), (bSum / count).toInt())
-    val primaryRaw = if (bestPrimaryScore > 0.28f) bestPrimaryColor else avgArgb
-    val secondaryRaw = if (bestSecondaryScore > 0.25f) bestSecondaryColor else primaryRaw
-
-    val primary = calibrate(primaryRaw, minSat = 0.40f, maxSat = 0.78f, minVal = 0.44f, maxVal = 0.78f)
-    val secondary = calibrate(
-        secondaryRaw,
-        minSat = 0.34f,
-        maxSat = 0.68f,
-        minVal = 0.30f,
-        maxVal = 0.56f,
-        hueShift = if (secondaryRaw == primaryRaw) 28f else 0f,
-    )
-    CoverMoodPalette(primary, secondary)
-}
 
 @Composable
 fun NowPlayingSheet(
@@ -394,10 +289,15 @@ fun NowPlayingSheet(
                         stringResource(R.string.tab_queue),
                     ).forEachIndexed { idx, label ->
                         val selected = mode == idx
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                            label = "npPillBg",
+                        )
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(MusikRadii.pill))
-                                .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                                .background(pillBg)
                                 .clickable { mode = idx }
                                 .padding(horizontal = 15.dp, vertical = 6.dp),
                         ) {
@@ -426,13 +326,25 @@ fun NowPlayingSheet(
             }
         }
 
-        // Main Stage (Dynamic Artwork Card / Synced Lyrics / Queue)
-        Box(
+        // Main Stage (Dynamic Artwork Card / Synced Lyrics / Queue) with directional GPU transition
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                val forward = targetState > initialState
+                val slideIn = slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { w ->
+                    if (forward) w / 6 else -w / 6
+                } + fadeIn(tween(180))
+                val slideOut = slideOutHorizontally(tween(150, easing = FastOutSlowInEasing)) { w ->
+                    if (forward) -w / 6 else w / 6
+                } + fadeOut(tween(120))
+                slideIn togetherWith slideOut
+            },
+            label = "npStageMode",
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-        ) {
-            when (mode) {
+        ) { activeMode ->
+            when (activeMode) {
                 0 -> {
                     val trackDownloaded = track.id in downloadedIds
                     val trackDownloading = track.id in downloadingIds

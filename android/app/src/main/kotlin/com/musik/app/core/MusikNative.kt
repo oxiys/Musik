@@ -1,6 +1,7 @@
 package com.musik.app.core
 
 import android.content.Context
+import com.musik.app.data.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -31,7 +32,9 @@ object MusikNative {
             try {
                 ensureLibraryLoaded()
                 val appCtx = context.applicationContext
-                val lang = Locale.getDefault().language.ifBlank { "en" }
+                val prefs = appCtx.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
+                val langCode = prefs.getString(SettingsStore.KEY_LANGUAGE, "system")
+                val lang = SettingsStore.resolveLocale(langCode).language.ifBlank { "en" }
                 val resp = nativeInit(appCtx, appCtx.filesDir.absolutePath, lang)
                 if (!resp.contains("\"ok\":true")) {
                     error("Native init failed: $resp")

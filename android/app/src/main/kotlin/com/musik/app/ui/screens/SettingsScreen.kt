@@ -83,6 +83,7 @@ fun SettingsScreen(
     onSetSleepTimer: (Int) -> Unit,
     onAdjustLyricsOffset: (Int) -> Unit,
     onSetDynamicIslandEnabled: (Boolean) -> Unit,
+    onSetLanguage: (String) -> Unit = {},
     onRequestOverlay: () -> Unit,
     onOpenConnect: () -> Unit,
     onCheckUpdates: () -> Unit = {},
@@ -97,7 +98,7 @@ fun SettingsScreen(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.1.12" }
+        }.getOrNull().orEmpty().ifBlank { "0.1.13" }
     }
 
     val totalDownloadedMb = remember(downloads) {
@@ -521,12 +522,11 @@ fun SettingsScreen(
 
                     SettingsDivider()
 
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Column {
                             Text(
                                 text = stringResource(R.string.settings_language),
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
@@ -539,6 +539,26 @@ fun SettingsScreen(
                                 color = MusikColors.Text2,
                             )
                         }
+                        SettingsSegmentedControl(
+                            options = listOf(
+                                stringResource(R.string.settings_language_system),
+                                "English",
+                                "Italiano",
+                            ),
+                            selectedIndex = when (settings.language) {
+                                "en" -> 1
+                                "it" -> 2
+                                else -> 0
+                            },
+                            onSelect = { idx ->
+                                val code = when (idx) {
+                                    1 -> "en"
+                                    2 -> "it"
+                                    else -> "system"
+                                }
+                                onSetLanguage(code)
+                            },
+                        )
                     }
 
                     SettingsDivider()

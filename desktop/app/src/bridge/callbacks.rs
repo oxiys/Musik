@@ -1012,8 +1012,12 @@ pub(super) fn wire_callbacks(
                 if !id.is_empty() {
                     let url = format!("https://music.youtube.com/watch?v={id}");
                     if copy_text_to_clipboard(&url) {
+                        let lang = crate::i18n::UiLang::from_setting(&br.current_settings.language);
                         let ui = a.global::<AppUi>();
-                        ui.set_toast_text("Link copiato negli appunti".into());
+                        ui.set_toast_text(
+                            lang.pick("Link copied to clipboard", "Link copiato negli appunti")
+                                .into(),
+                        );
                         ui.set_toast_visible(true);
                         let app_w = br.app.clone();
                         br.toast_timer.start(
@@ -1184,6 +1188,15 @@ pub(super) fn wire_callbacks(
     let st = app.global::<SettingsState>();
     {
         let b = Rc::clone(&bridge);
+        st.on_apply_language_mode(move |mode| {
+            let br = b.borrow();
+            let mut s = br.current_settings.clone();
+            s.language = crate::i18n::UiLang::mode_to_setting(mode).to_owned();
+            let _ = br.cmd_tx.send(Command::UpdateSettings(s));
+        });
+    }
+    {
+        let b = Rc::clone(&bridge);
         st.on_apply_theme_mode(move |mode| {
             let br = b.borrow();
             let mut s = br.current_settings.clone();
@@ -1327,8 +1340,15 @@ pub(super) fn wire_callbacks(
             if let Some(a) = br.app.upgrade() {
                 let url = a.global::<SettingsState>().get_remote_pair_url();
                 if !url.is_empty() && copy_text_to_clipboard(url.as_str()) {
+                    let lang = crate::i18n::UiLang::from_setting(&br.current_settings.language);
                     let ui = a.global::<AppUi>();
-                    ui.set_toast_text("Link Musik Connect copiato negli appunti".into());
+                    ui.set_toast_text(
+                        lang.pick(
+                            "Musik Connect link copied to clipboard",
+                            "Link Musik Connect copiato negli appunti",
+                        )
+                        .into(),
+                    );
                     ui.set_toast_visible(true);
                     let app_w = br.app.clone();
                     br.toast_timer.start(

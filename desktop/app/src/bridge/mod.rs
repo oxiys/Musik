@@ -1,4 +1,5 @@
 use crate::controller::format_total_duration;
+use crate::i18n::{UiLang, apply_i18n};
 use glassmusic_core::{
     AccentMode, AlbumCard, AppUpdateInfo, ArtistCard, AudioQuality, Command, EnqueuePos, EqPreset,
     HomeArtistPill, LocalPlaylist, LyricsKind, MiniPlayerSize, PageRef, PlayState, PlaylistCard,
@@ -206,6 +207,12 @@ impl UiBridge {
             .unwrap_or(false);
 
         apply_theme_globals(app, mini, Some(tray_menu), dark, dwm_ok, anim, sys_accent);
+        apply_i18n(
+            app,
+            Some(mini),
+            Some(tray_menu),
+            UiLang::from_setting(&initial_settings.language),
+        );
 
         // Attach SMTC to main window HWND
         let cmd_for_smtc = cmd_tx.clone();

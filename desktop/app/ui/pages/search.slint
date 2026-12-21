@@ -1,6 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppUi } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { GlassPanel, PillButton } from "../components/glass-panel.slint";
 import { AppleIcon } from "../components/icons.slint";
 import { ListRow } from "../components/list-row.slint";
@@ -230,10 +231,10 @@ component TopResultCard inherits GlassPanel {
                     background: Theme.accent.transparentize(0.84);
                     kind-v := Text {
                         x: 0px; y: 0px; width: 100%; height: 100%;
-                        text: AppUi.search-top-result.kind == "artist" ? "ARTISTA"
+                        text: AppUi.search-top-result.kind == "artist" ? I18n.badge-artist
                             : AppUi.search-top-result.kind == "album" ? "ALBUM"
                             : AppUi.search-top-result.kind == "playlist" ? "PLAYLIST"
-                            : "BRANO";
+                            : I18n.badge-song;
                         font-family: Theme.font-sans;
                         font-size: 10px;
                         font-weight: 700;
@@ -305,10 +306,10 @@ component TopResultCard inherits GlassPanel {
                     background: Theme.accent.transparentize(0.84);
                     kind-h := Text {
                         x: 0px; y: 0px; width: 100%; height: 100%;
-                        text: AppUi.search-top-result.kind == "artist" ? "ARTISTA"
+                        text: AppUi.search-top-result.kind == "artist" ? I18n.badge-artist
                             : AppUi.search-top-result.kind == "album" ? "ALBUM"
                             : AppUi.search-top-result.kind == "playlist" ? "PLAYLIST"
-                            : "BRANO";
+                            : I18n.badge-song;
                         font-family: Theme.font-sans;
                         font-size: 10px;
                         font-weight: 700;
@@ -366,12 +367,12 @@ export component SearchPage inherits Rectangle {
             spacing: Theme.sp-2;
             alignment: start;
 
-            PillButton { label: "Tutti"; selected: AppUi.search-filter == 0; clicked => { AppUi.set-search-filter(0); } }
-            PillButton { label: "Brani"; selected: AppUi.search-filter == 1; clicked => { AppUi.set-search-filter(1); } }
-            PillButton { label: "Album"; selected: AppUi.search-filter == 2; clicked => { AppUi.set-search-filter(2); } }
-            PillButton { label: "Artisti"; selected: AppUi.search-filter == 3; clicked => { AppUi.set-search-filter(3); } }
-            PillButton { label: "Playlist"; selected: AppUi.search-filter == 4; clicked => { AppUi.set-search-filter(4); } }
-            PillButton { label: "Video"; selected: AppUi.search-filter == 5; clicked => { AppUi.set-search-filter(5); } }
+            PillButton { label: I18n.search-filter-all; selected: AppUi.search-filter == 0; clicked => { AppUi.set-search-filter(0); } }
+            PillButton { label: I18n.search-filter-songs; selected: AppUi.search-filter == 1; clicked => { AppUi.set-search-filter(1); } }
+            PillButton { label: I18n.search-filter-albums; selected: AppUi.search-filter == 2; clicked => { AppUi.set-search-filter(2); } }
+            PillButton { label: I18n.search-filter-artists; selected: AppUi.search-filter == 3; clicked => { AppUi.set-search-filter(3); } }
+            PillButton { label: I18n.search-filter-playlists; selected: AppUi.search-filter == 4; clicked => { AppUi.set-search-filter(4); } }
+            PillButton { label: I18n.search-filter-videos; selected: AppUi.search-filter == 5; clicked => { AppUi.set-search-filter(5); } }
         }
 
         // Subtle live loading bar when refreshing results over existing preview/suggestions
@@ -392,14 +393,14 @@ export component SearchPage inherits Rectangle {
                     HorizontalLayout {
                         alignment: space-between;
                         Text {
-                            text: "Ricerche recenti";
+                            text: I18n.search-recent-title;
                             font-family: Theme.font-sans;
                             font-size: Theme.subtitle;
                             font-weight: 700;
                             color: Theme.text-1;
                         }
                         PillButton {
-                            label: "Cancella cronologia";
+                            label: I18n.search-clear-history;
                             clicked => { AppUi.clear-search-history(); }
                         }
                     }
@@ -429,7 +430,7 @@ export component SearchPage inherits Rectangle {
                 if AppUi.recent-tracks.length > 0 : VerticalLayout {
                     spacing: Theme.sp-2;
                     Text {
-                        text: "Ascoltati di recente";
+                        text: I18n.search-recently-played;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -465,8 +466,8 @@ export component SearchPage inherits Rectangle {
 
                 if AppUi.search-history.length == 0 && AppUi.recent-tracks.length == 0 : EmptyState {
                     icon: "search";
-                    title: "Cerca su YouTube Music";
-                    subtitle: "Premi Ctrl+F per cercare brani, album, artisti o playlist.";
+                    title: I18n.search-empty-title;
+                    subtitle: I18n.search-empty-sub;
                 }
             }
         }
@@ -484,8 +485,8 @@ export component SearchPage inherits Rectangle {
 
         if AppUi.search-query != "" && !AppUi.search-loading && AppUi.search-error == "" && AppUi.search-empty-results && AppUi.search-suggestions.length == 0 : EmptyState {
             icon: "search";
-            title: "Nessun risultato";
-            subtitle: "Prova con un'altra parola chiave o cambia filtro.";
+            title: I18n.search-no-results-title;
+            subtitle: I18n.search-no-results-sub;
         }
 
         // Instant Spotify-style suggestions list while typing before results populate
@@ -496,7 +497,7 @@ export component SearchPage inherits Rectangle {
                 alignment: start;
 
                 Text {
-                    text: "Suggerimenti";
+                    text: I18n.search-suggestions;
                     font-family: Theme.font-sans;
                     font-size: Theme.caption;
                     font-weight: 700;
@@ -571,7 +572,7 @@ export component SearchPage inherits Rectangle {
                         spacing: Theme.sp-3;
 
                         Text {
-                            text: "Risultato migliore";
+                            text: I18n.search-top-result;
                             font-family: Theme.font-sans;
                             font-size: Theme.subtitle;
                             font-weight: 700;
@@ -587,7 +588,7 @@ export component SearchPage inherits Rectangle {
                         spacing: Theme.sp-3;
 
                         Text {
-                            text: "Brani";
+                            text: I18n.search-filter-songs;
                             font-family: Theme.font-sans;
                             font-size: Theme.subtitle;
                             font-weight: 700;
@@ -630,7 +631,7 @@ export component SearchPage inherits Rectangle {
                     VerticalLayout {
                         spacing: Theme.sp-3;
                         Text {
-                            text: "Risultato migliore";
+                            text: I18n.search-top-result;
                             font-family: Theme.font-sans;
                             font-size: Theme.subtitle;
                             font-weight: 700;
@@ -642,7 +643,7 @@ export component SearchPage inherits Rectangle {
                     if AppUi.search-tracks.length > 0 : VerticalLayout {
                         spacing: Theme.sp-3;
                         Text {
-                            text: "Brani";
+                            text: I18n.search-filter-songs;
                             font-family: Theme.font-sans;
                             font-size: Theme.subtitle;
                             font-weight: 700;
@@ -679,7 +680,7 @@ export component SearchPage inherits Rectangle {
                 if !AppUi.search-has-top-result && AppUi.search-tracks.length > 0 : VerticalLayout {
                     spacing: Theme.sp-2;
                     Text {
-                        text: "Brani";
+                        text: I18n.search-filter-songs;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -703,19 +704,19 @@ export component SearchPage inherits Rectangle {
                 }
 
                 if AppUi.search-albums.length > 0 : MediaShelf {
-                    title: "Album";
+                    title: I18n.search-filter-albums;
                     items: AppUi.search-albums;
                     card-clicked(k, id) => { AppUi.open-card(k, id); }
                 }
 
                 if AppUi.search-artists.length > 0 : MediaShelf {
-                    title: "Artisti";
+                    title: I18n.search-filter-artists;
                     items: AppUi.search-artists;
                     card-clicked(k, id) => { AppUi.open-card(k, id); }
                 }
 
                 if AppUi.search-playlists.length > 0 : MediaShelf {
-                    title: "Playlist";
+                    title: I18n.search-filter-playlists;
                     items: AppUi.search-playlists;
                     card-clicked(k, id) => { AppUi.open-card(k, id); }
                 }

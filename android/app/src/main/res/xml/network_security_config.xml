@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!--
+      Android XML cannot express RFC1918 CIDR/wildcard patterns needed by Musik Connect LAN
+      WebSockets (ws://192.168.x.x / 10.x.x.x / 172.16.x.x) until pinned TLS is added.
+      OkHttp interceptors in MusikApplication enforce HTTPS-only for all public internet hosts.
+    -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />

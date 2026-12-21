@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -47,17 +47,17 @@
 
           <div class="track-header">
             <div class="track-meta">
-              <h1 class="track-title" id="np-title">Nessun brano</h1>
-              <p class="track-artist" id="np-artist">Scegli qualcosa da ascoltare</p>
+              <h1 class="track-title" id="np-title" data-i18n="noTrack">No track</h1>
+              <p class="track-artist" id="np-artist" data-i18n="pickSomething">Pick something to listen to</p>
             </div>
-            <button class="icon-btn heart-btn" id="btn-like" aria-label="Mi piace">
+            <button class="icon-btn heart-btn" id="btn-like" data-i18n-aria="ariaLike" aria-label="Like">
               <svg viewBox="0 0 24 24" class="ic" id="icon-like"></svg>
             </button>
           </div>
 
           <!-- Seek Bar -->
           <div class="seek-section">
-            <div class="seek-track" id="seek-track" role="slider" aria-label="Progresso">
+            <div class="seek-track" id="seek-track" role="slider" data-i18n-aria="ariaProgress" aria-label="Progress">
               <div class="seek-fill" id="seek-fill"></div>
               <div class="seek-thumb" id="seek-thumb"></div>
             </div>
@@ -70,29 +70,29 @@
 
           <!-- Apple Transport Controls -->
           <div class="transport">
-            <button class="icon-btn toggle-btn" id="btn-shuffle" aria-label="Casuale">
+            <button class="icon-btn toggle-btn" id="btn-shuffle" data-i18n-aria="ariaShuffle" aria-label="Shuffle">
               <svg viewBox="0 0 24 24" class="ic"><path d="M3 7h4.2c2 0 3.4 1.3 4.8 3.5S14.8 17 16.8 17H20.5M18 14.5 21 17l-3 2.5M3 17h4.2c2 0 3.4-1.3 4.8-3.5S14.8 7 16.8 7H20.5M18 4.5 21 7l-3 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <button class="icon-btn transport-skip" id="btn-prev" aria-label="Precedente">
+            <button class="icon-btn transport-skip" id="btn-prev" data-i18n-aria="ariaPrev" aria-label="Previous">
               <svg viewBox="0 0 24 24" class="ic"><path d="M11.8 6.4c0-.9-1-1.4-1.8-.9L2.6 11.1c-.6.4-.6 1.4 0 1.8l7.4 5.6c.8.5 1.8 0 1.8-.9V6.4Zm9.4 0c0-.9-1-1.4-1.8-.9L12 11.1c-.6.4-.6 1.4 0 1.8l7.4 5.6c.8.5 1.8 0 1.8-.9V6.4Z" fill="currentColor"/></svg>
             </button>
-            <button class="play-btn" id="btn-play" aria-label="Riproduci o Pausa">
+            <button class="play-btn" id="btn-play" data-i18n-aria="ariaPlayPause" aria-label="Play or Pause">
               <svg viewBox="0 0 24 24" class="ic" id="icon-play"></svg>
             </button>
-            <button class="icon-btn transport-skip" id="btn-next" aria-label="Successivo">
+            <button class="icon-btn transport-skip" id="btn-next" data-i18n-aria="ariaNext" aria-label="Next">
               <svg viewBox="0 0 24 24" class="ic"><path d="M2.8 6.4c0-.9 1-1.4 1.8-.9L12 11.1c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Zm9.4 0c0-.9 1-1.4 1.8-.9l7.4 5.6c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Z" fill="currentColor"/></svg>
             </button>
-            <button class="icon-btn toggle-btn" id="btn-repeat" aria-label="Ripeti">
+            <button class="icon-btn toggle-btn" id="btn-repeat" data-i18n-aria="ariaRepeat" aria-label="Repeat">
               <svg viewBox="0 0 24 24" class="ic" id="icon-repeat"></svg>
             </button>
           </div>
 
           <!-- Volume Row -->
           <div class="volume-row">
-            <button class="icon-btn small" id="btn-mute" aria-label="Muto">
+            <button class="icon-btn small" id="btn-mute" data-i18n-aria="ariaMute" aria-label="Mute">
               <svg viewBox="0 0 24 24" class="ic" id="icon-vol"></svg>
             </button>
-            <div class="vol-track" id="vol-track" role="slider" aria-label="Volume">
+            <div class="vol-track" id="vol-track" role="slider" data-i18n-aria="ariaVolume" aria-label="Volume">
               <div class="vol-fill" id="vol-fill"></div>
             </div>
             <span class="vol-pct" id="vol-pct">80%</span>
@@ -103,21 +103,21 @@
       <!-- TAB 2: SEARCH -->
       <section class="view" id="view-search">
         <div class="page-head">
-          <h2>Cerca su YouTube Music</h2>
+          <h2 data-i18n="searchTitle">Search YouTube Music</h2>
           <div class="search-box">
             <svg viewBox="0 0 24 24" class="ic search-ic"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm5 11.5 5 5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
-            <input id="search-input" type="search" placeholder="Brani, album, artisti, playlist…" autocomplete="off" enterkeyhint="search" />
-            <button id="search-clear" class="clear-btn hidden" aria-label="Pulisci">✕</button>
+            <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="Songs, albums, artists, playlists…" autocomplete="off" enterkeyhint="search" />
+            <button id="search-clear" class="clear-btn hidden" data-i18n-aria="ariaClear" aria-label="Clear">✕</button>
           </div>
           <div class="filter-pills" id="search-filters">
-            <button class="pill active" data-filter="all">Tutto</button>
-            <button class="pill" data-filter="songs">Brani</button>
-            <button class="pill" data-filter="albums">Album</button>
-            <button class="pill" data-filter="playlists">Playlist</button>
+            <button class="pill active" data-filter="all" data-i18n="filterAll">All</button>
+            <button class="pill" data-filter="songs" data-i18n="filterSongs">Songs</button>
+            <button class="pill" data-filter="albums" data-i18n="filterAlbums">Albums</button>
+            <button class="pill" data-filter="playlists" data-i18n="filterPlaylists">Playlists</button>
           </div>
         </div>
         <div class="scroll-body" id="search-results">
-          <div class="empty-hint">Cerca un brano o un album per riprodurlo subito sul PC.</div>
+          <div class="empty-hint" data-i18n="searchEmptyHint">Search for a song or album to play it right away on your PC.</div>
         </div>
       </section>
 
@@ -125,14 +125,14 @@
       <section class="view" id="view-queue">
         <div class="page-head">
           <div class="seg-control" id="queue-seg">
-            <button class="seg-btn active" data-sub="queue">Coda <span id="queue-count"></span></button>
-            <button class="seg-btn" data-sub="lyrics">Testi</button>
+            <button class="seg-btn active" data-sub="queue"><span data-i18n="tabQueue">Queue</span> <span id="queue-count"></span></button>
+            <button class="seg-btn" data-sub="lyrics" data-i18n="tabLyrics">Lyrics</button>
           </div>
         </div>
         <div class="scroll-body" id="sub-queue">
           <div class="list-toolbar">
-            <span class="section-label">PROSSIMI BRANI</span>
-            <button class="text-btn danger" id="btn-clear-queue">Svuota</button>
+            <span class="section-label" data-i18n="upNext">UP NEXT</span>
+            <button class="text-btn danger" id="btn-clear-queue" data-i18n="clear">Clear</button>
           </div>
           <div id="queue-list"></div>
         </div>
@@ -145,15 +145,15 @@
       <!-- TAB 4: LIBRARY -->
       <section class="view" id="view-library">
         <div class="page-head">
-          <h2>Libreria del PC</h2>
+          <h2 data-i18n="libraryTitle">PC Library</h2>
           <div class="seg-control" id="lib-seg">
-            <button class="seg-btn active" data-lib="liked">Mi piace</button>
-            <button class="seg-btn" data-lib="recent">Recenti</button>
-            <button class="seg-btn" data-lib="playlists">Playlist</button>
+            <button class="seg-btn active" data-lib="liked" data-i18n="libLiked">Liked</button>
+            <button class="seg-btn" data-lib="recent" data-i18n="libRecent">Recent</button>
+            <button class="seg-btn" data-lib="playlists" data-i18n="libPlaylists">Playlists</button>
           </div>
         </div>
         <div class="scroll-body" id="library-body">
-          <div class="empty-hint">Caricamento libreria…</div>
+          <div class="empty-hint" data-i18n="loadingLibrary">Loading library…</div>
         </div>
       </section>
     </main>
@@ -164,13 +164,13 @@
       <div class="mini-inner">
         <img id="mini-cover" alt="" class="mini-cover" />
         <div class="mini-info" id="mini-open-player">
-          <div class="mini-title" id="mini-title">Nessun brano</div>
+          <div class="mini-title" id="mini-title" data-i18n="noTrack">No track</div>
           <div class="mini-artist" id="mini-artist"></div>
         </div>
-        <button class="icon-btn small" id="mini-play" aria-label="Play/Pausa">
+        <button class="icon-btn small" id="mini-play" data-i18n-aria="ariaPlayPause" aria-label="Play or Pause">
           <svg viewBox="0 0 24 24" class="ic" id="mini-icon-play"></svg>
         </button>
-        <button class="icon-btn small" id="mini-next" aria-label="Successivo">
+        <button class="icon-btn small" id="mini-next" data-i18n-aria="ariaNext" aria-label="Next">
           <svg viewBox="0 0 24 24" class="ic"><path d="M2.8 6.4c0-.9 1-1.4 1.8-.9L12 11.1c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Zm9.4 0c0-.9 1-1.4 1.8-.9l7.4 5.6c.6.4.6 1.4 0 1.8l-7.4 5.6c-.8.5-1.8 0-1.8-.9V6.4Z" fill="currentColor"/></svg>
         </button>
       </div>
@@ -180,19 +180,19 @@
     <nav class="tab-bar" id="tab-bar">
       <button class="tab-btn active" data-tab="player">
         <svg viewBox="0 0 24 24" class="ic"><path d="M9.5 17.5c0 1.7-1.5 3-3.3 3S3 19.2 3 17.5s1.4-3 3.2-3c.8 0 1.5.3 2 .7V6.8c0-.7.5-1.3 1.2-1.5l9.8-2.2c.9-.2 1.8.5 1.8 1.4v11c0 1.7-1.5 3-3.3 3s-3.2-1.3-3.2-3 1.4-3 3.2-3c.8 0 1.4.3 1.9.7V7.5L9.5 9.8v7.7Z" fill="currentColor"/></svg>
-        <span>Player</span>
+        <span data-i18n="navPlayer">Player</span>
       </button>
       <button class="tab-btn" data-tab="search">
         <svg viewBox="0 0 24 24" class="ic"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm5 11.5 5 5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>
-        <span>Cerca</span>
+        <span data-i18n="navSearch">Search</span>
       </button>
       <button class="tab-btn" data-tab="queue">
         <svg viewBox="0 0 24 24" class="ic"><path d="M4 6.5h16M4 12h16M4 17.5h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <span>Coda</span>
+        <span data-i18n="navQueue">Queue</span>
       </button>
       <button class="tab-btn" data-tab="library">
         <svg viewBox="0 0 24 24" class="ic"><path d="M12 20.4S3.5 15.2 3.5 9.1C3.5 6.1 5.8 4 8.4 4c1.7 0 2.9.9 3.6 2.1.7-1.2 1.9-2.1 3.6-2.1 2.6 0 4.9 2.1 4.9 5.1 0 6.1-8.5 11.3-8.5 11.3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Libreria</span>
+        <span data-i18n="navLibrary">Library</span>
       </button>
     </nav>
   </div>
@@ -203,14 +203,14 @@
       <div class="sheet-handle"></div>
       <div class="sheet-head">
         <div class="sheet-head-info">
-          <h3 id="col-title">Raccolta</h3>
+          <h3 id="col-title" data-i18n="collection">Collection</h3>
           <p id="col-sub"></p>
         </div>
-        <button class="icon-btn small" id="col-close" aria-label="Chiudi">✕</button>
+        <button class="icon-btn small" id="col-close" data-i18n-aria="ariaClose" aria-label="Close">✕</button>
       </div>
       <div class="sheet-actions">
-        <button class="primary-pill" id="col-play-all">Riproduci tutto</button>
-        <button class="secondary-pill" id="col-shuffle-all">Casuale</button>
+        <button class="primary-pill" id="col-play-all" data-i18n="playAll">Play all</button>
+        <button class="secondary-pill" id="col-shuffle-all" data-i18n="shuffle">Shuffle</button>
       </div>
       <div class="sheet-scroll" id="col-tracks"></div>
     </div>
@@ -222,16 +222,16 @@
       <div class="sheet-handle"></div>
       <div class="sheet-head">
         <h3>Audio EQ &amp; Sleep Timer</h3>
-        <button class="icon-btn small" id="audio-close" aria-label="Chiudi">✕</button>
+        <button class="icon-btn small" id="audio-close" data-i18n-aria="ariaClose" aria-label="Close">✕</button>
       </div>
       <div class="sheet-section">
-        <div class="section-label">EQUALIZZATORE PC</div>
+        <div class="section-label" data-i18n="pcEqualizer">PC EQUALIZER</div>
         <div class="pill-grid" id="eq-pills">
           <button class="pill" data-eq="0">Flat</button>
           <button class="pill" data-eq="1">Bass</button>
           <button class="pill" data-eq="2">Vocal</button>
-          <button class="pill" data-eq="3">Notte</button>
-          <button class="pill" data-eq="4">Alti</button>
+          <button class="pill" data-eq="3" data-i18n="eqNight">Night</button>
+          <button class="pill" data-eq="4" data-i18n="eqTreble">Treble</button>
         </div>
       </div>
       <div class="sheet-section">
@@ -242,7 +242,15 @@
           <button class="pill" data-timer="2">30m</button>
           <button class="pill" data-timer="3">45m</button>
           <button class="pill" data-timer="4">60m</button>
-          <button class="pill" data-timer="5">Fine brano</button>
+          <button class="pill" data-timer="5" data-i18n="endOfTrack">End of track</button>
+        </div>
+      </div>
+      <div class="sheet-section">
+        <div class="section-label" data-i18n="languageLabel">LANGUAGE</div>
+        <div class="pill-grid" id="lang-pills">
+          <button class="pill" data-lang="auto" data-i18n="langAuto">Auto</button>
+          <button class="pill" data-lang="en">English</button>
+          <button class="pill" data-lang="it">Italiano</button>
         </div>
       </div>
     </div>
@@ -252,10 +260,10 @@
   <div class="auth-overlay hidden" id="auth-overlay">
     <div class="auth-card">
       <img src="/icon-192.png" alt="Musik" class="auth-logo" />
-      <h2>Abbina Musik Connect</h2>
-      <p id="auth-msg">Scansiona il QR code nelle Impostazioni di Musik sul PC oppure inserisci il codice token qui sotto.</p>
-      <input id="auth-token-input" type="text" placeholder="Token di abbinamento…" autocomplete="off" />
-      <button class="primary-pill full" id="auth-submit">Connetti al PC</button>
+      <h2 data-i18n="pairTitle">Pair Musik Connect</h2>
+      <p id="auth-msg" data-i18n="pairDesc">Scan the QR code in Musik Settings on your PC or enter the pairing token below.</p>
+      <input id="auth-token-input" type="text" data-i18n-placeholder="pairPlaceholder" placeholder="Pairing token…" autocomplete="off" />
+      <button class="primary-pill full" id="auth-submit" data-i18n="pairSubmit">Connect to PC</button>
     </div>
   </div>
 

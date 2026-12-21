@@ -163,7 +163,7 @@ pub(super) fn album_card_to_ui(a: &AlbumCard) -> CardItem {
 
 pub(super) fn playlist_card_to_ui(p: &PlaylistCard) -> CardItem {
     let sub = match p.track_count {
-        Some(n) => format!("{} · {n} brani", p.author),
+        Some(n) => format!("{} · {n}", p.author),
         None => p.author.clone(),
     };
     CardItem {
@@ -181,7 +181,7 @@ pub(super) fn artist_card_to_ui(ar: &ArtistCard) -> CardItem {
         id: ar.id.as_str().into(),
         kind: "artist".into(),
         title: ar.name.as_str().into(),
-        subtitle: ar.subscribers.as_deref().unwrap_or("Artista").into(),
+        subtitle: ar.subscribers.as_deref().unwrap_or("Artist").into(),
         thumb_url: ar.thumb.as_str().into(),
         cover: Image::default(),
     }

@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { AppUi } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { IconButton, PillButton, PrimaryButton } from "glass-panel.slint";
 import { AppleIcon } from "icons.slint";
 
@@ -100,7 +101,7 @@ export component YtDlpPromptDialog inherits Rectangle {
             spacing: Theme.sp-4;
 
             Text {
-                text: "Scaricare yt-dlp come ripiego (Livello 3)?";
+                text: I18n.ytdlp-title;
                 font-family: Theme.font-sans;
                 font-size: Theme.subtitle;
                 font-weight: 700;
@@ -108,7 +109,7 @@ export component YtDlpPromptDialog inherits Rectangle {
                 wrap: word-wrap;
             }
             Text {
-                text: "I livelli L1 e L2 non hanno potuto risolvere questo brano. Musik può scaricare yt-dlp.exe in %LocalAppData%\\GlassMusic\\tools per tentare l'estrazione.";
+                text: I18n.ytdlp-desc;
                 font-family: Theme.font-sans;
                 font-size: Theme.body;
                 color: Theme.text-2;
@@ -118,11 +119,11 @@ export component YtDlpPromptDialog inherits Rectangle {
                 alignment: end;
                 spacing: Theme.sp-2;
                 PillButton {
-                    label: "Annulla";
+                    label: I18n.cancel;
                     clicked => { AppUi.confirm-ytdlp(false); }
                 }
                 PrimaryButton {
-                    label: "Scarica yt-dlp";
+                    label: I18n.ytdlp-confirm;
                     icon: "download";
                     clicked => { AppUi.confirm-ytdlp(true); }
                 }

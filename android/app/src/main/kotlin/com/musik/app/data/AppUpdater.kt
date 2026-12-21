@@ -28,12 +28,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URI
+import java.security.MessageDigest
 
 @Serializable
 data class GitHubAssetDto(
     val name: String = "",
     val size: Long = 0L,
     @SerialName("browser_download_url") val downloadUrl: String = "",
+    val digest: String? = null,
 )
 
 @Serializable
@@ -56,6 +59,8 @@ data class AppUpdateInfo(
     val apkName: String,
     val apkSizeBytes: Long,
     val releasePageUrl: String,
+    val sha256: String? = null,
+    val checksumsUrl: String? = null,
 )
 
 sealed class UpdateInstallState {
@@ -98,6 +103,52 @@ private fun parseSemVer(raw: String): List<Int> =
         .split('.')
         .map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
 
+fun isValidSha256Hex(raw: String): Boolean =
+    raw.length == 64 && raw.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+fun parseGitHubSha256Digest(digest: String?): String? {
+    val hex = digest?.trim()?.removePrefix("sha256:")?.trim() ?: return null
+    return hex.takeIf(::isValidSha256Hex)?.lowercase()
+}
+
+fun parseSha256Sums(body: String, assetName: String): String? {
+    val target = assetName.trim().lowercase()
+    for (line in body.lineSequence()) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith('#')) continue
+        val sep = trimmed.indexOfFirst(Char::isWhitespace)
+        if (sep <= 0) continue
+        val hash = trimmed.substring(0, sep).trim()
+        if (!isValidSha256Hex(hash)) continue
+        val rawName = trimmed.substring(sep).trim().removePrefix("*")
+        val fileName = rawName.substringAfterLast('/').substringAfterLast('\\').lowercase()
+        if (fileName == target) {
+            return hash.lowercase()
+        }
+    }
+    return null
+}
+
+fun isTrustedGitHubHttpsUrl(raw: String): Boolean {
+    val uri = runCatching { URI(raw) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    val host = uri.host?.lowercase() ?: return false
+    return host == "github.com" || host.endsWith(".githubusercontent.com")
+}
+
+fun computeSha256Hex(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            digest.update(buf, 0, n)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
 /**
  * Picks the newest non-draft, non-prerelease GitHub release that ships an Android `.apk`
  * asset (preferring `Musik-arm64.apk`) and is strictly newer than `currentVersion`.
@@ -109,9 +160,9 @@ fun pickAndroidRelease(
     for (rel in releases) {
         if (rel.draft || rel.prerelease) continue
         val apk = rel.assets.firstOrNull {
-            it.name.equals("Musik-arm64.apk", ignoreCase = true) && it.downloadUrl.isNotBlank()
+            it.name.equals("Musik-arm64.apk", ignoreCase = true) && isTrustedGitHubHttpsUrl(it.downloadUrl)
         } ?: rel.assets.firstOrNull {
-            it.name.endsWith(".apk", ignoreCase = true) && it.downloadUrl.isNotBlank()
+            it.name.endsWith(".apk", ignoreCase = true) && isTrustedGitHubHttpsUrl(it.downloadUrl)
         } ?: continue
 
         val cleanVersion = rel.tagName.trim().removePrefix("v").removePrefix("V")
@@ -119,6 +170,10 @@ fun pickAndroidRelease(
         if (!isNewerVersion(cleanVersion, currentVersion)) {
             return null
         }
+
+        val checksumsUrl = rel.assets.firstOrNull {
+            it.name.equals("SHA256SUMS.txt", ignoreCase = true) && isTrustedGitHubHttpsUrl(it.downloadUrl)
+        }?.downloadUrl
 
         return AppUpdateInfo(
             version = cleanVersion,
@@ -129,6 +184,8 @@ fun pickAndroidRelease(
             apkName = apk.name,
             apkSizeBytes = apk.size,
             releasePageUrl = rel.htmlUrl,
+            sha256 = parseGitHubSha256Digest(apk.digest),
+            checksumsUrl = checksumsUrl,
         )
     }
     return null
@@ -211,7 +268,7 @@ class AppUpdater(
     fun currentVersionName(): String =
         runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.1.12" }
+        }.getOrNull().orEmpty().ifBlank { "0.1.13" }
 
     /** Removes leftover cached APK files from previous updates to keep storage lean. */
     fun cleanupOldApks(scope: CoroutineScope) {
@@ -312,21 +369,22 @@ class AppUpdater(
         val info = _state.value.available ?: return
         if (downloadJob?.isActive == true) return
 
-        // If already downloaded & verified on disk, launch installer right away
         val targetFile = File(updatesDir, "Musik-${info.version}.apk")
-        if (isValidApkFile(targetFile, info.apkSizeBytes)) {
-            launchInstallerOrRequestPermission(targetFile)
-            return
-        }
-
         downloadJob = scope.launch {
             _state.update {
                 it.copy(installState = UpdateInstallState.Downloading(0L, info.apkSizeBytes))
             }
             val downloadResult = withContext(Dispatchers.IO) {
                 runCatching {
+                    if (!isTrustedGitHubHttpsUrl(info.apkUrl)) {
+                        throw IllegalStateException("Untrusted download URL")
+                    }
+                    val expectedSha256 = resolveExpectedSha256(info)
+
+                    if (isValidApkFile(targetFile, info.apkSizeBytes, expectedSha256)) {
+                        return@runCatching targetFile
+                    }
                     if (!updatesDir.exists()) updatesDir.mkdirs()
-                    // Remove any previous APK versions before downloading the new one
                     updatesDir.listFiles()?.forEach { old ->
                         if (old.name != targetFile.name) old.delete()
                     }
@@ -368,9 +426,9 @@ class AppUpdater(
                                 output.flush()
                             }
                         }
-                        if (!isValidApkFile(tmpFile, total)) {
+                        if (!isValidApkFile(tmpFile, total, expectedSha256)) {
                             tmpFile.delete()
-                            throw IllegalStateException("Corrupted APK download")
+                            throw IllegalStateException("APK SHA-256 verification failed")
                         }
                         if (targetFile.exists()) targetFile.delete()
                         if (!tmpFile.renameTo(targetFile)) {
@@ -508,10 +566,31 @@ class AppUpdater(
         }
     }
 
-    private fun isValidApkFile(file: File, expectedSize: Long): Boolean {
+    private fun resolveExpectedSha256(info: AppUpdateInfo): String {
+        val checksumsUrl = info.checksumsUrl
+        if (!checksumsUrl.isNullOrBlank()) {
+            if (!isTrustedGitHubHttpsUrl(checksumsUrl)) {
+                throw IllegalStateException("Untrusted checksum URL")
+            }
+            val req = Request.Builder()
+                .url(checksumsUrl)
+                .header("User-Agent", "Musik/${currentVersionName()} (Android)")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val text = resp.body?.string().orEmpty()
+                    parseSha256Sums(text, info.apkName)?.let { return it }
+                }
+            }
+        }
+        return info.sha256
+            ?: throw IllegalStateException("Missing SHA-256 checksum for this release")
+    }
+
+    private fun isValidApkFile(file: File, expectedSize: Long, expectedSha256: String): Boolean {
         if (!file.exists() || file.length() < 64_000L) return false
         if (expectedSize > 0L && file.length() != expectedSize) return false
-        return runCatching {
+        val hasZipMagic = runCatching {
             file.inputStream().use { input ->
                 val magic = ByteArray(4)
                 input.read(magic) == 4 &&
@@ -521,6 +600,9 @@ class AppUpdater(
                     magic[3] == 0x04.toByte()
             }
         }.getOrDefault(false)
+        if (!hasZipMagic) return false
+        val actualSha256 = runCatching { computeSha256Hex(file) }.getOrNull() ?: return false
+        return actualSha256.equals(expectedSha256, ignoreCase = true)
     }
 
     companion object {

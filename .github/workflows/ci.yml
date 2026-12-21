@@ -6,6 +6,21 @@ on:
   pull_request:
 
 jobs:
+  check-version-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Cargo.toml and Android versionName match
+        run: |
+          CARGO_VER=$(awk -F'"' '/^\[workspace\.package\]/{in_sec=1; next} /^\[/{in_sec=0} in_sec && /^version *=/{print $2; exit}' Cargo.toml)
+          GRADLE_VER=$(grep -E 'versionName\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "Cargo.toml: $CARGO_VER | build.gradle.kts: $GRADLE_VER"
+          if [ -z "$CARGO_VER" ] || [ -z "$GRADLE_VER" ] || [ "$CARGO_VER" != "$GRADLE_VER" ]; then
+            echo "::error::Version mismatch between Cargo.toml ($CARGO_VER) and android/app/build.gradle.kts ($GRADLE_VER)"
+            exit 1
+          fi
+
   check-windows:
     runs-on: windows-latest
     steps:
@@ -25,3 +40,20 @@ jobs:
 
       - name: Unit tests
         run: cargo test --workspace
+
+  check-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android unit tests
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon

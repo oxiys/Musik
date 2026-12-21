@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { AppUi } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { AppleIcon } from "icons.slint";
 
 component MenuRow inherits Rectangle {
@@ -122,12 +123,12 @@ export component ContextMenuOverlay inherits Rectangle {
 
             MenuRow {
                 icon: "playlist-add";
-                label: "Aggiungi a playlist…";
+                label: I18n.ctx-add-playlist;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-open-playlist-picker(); }
             }
             MenuRow {
                 icon: AppUi.ctx-track-liked ? "heart-filled" : "heart";
-                label: AppUi.ctx-track-liked ? "Rimuovi dai Mi piace" : "Aggiungi ai Mi piace";
+                label: AppUi.ctx-track-liked ? I18n.ctx-unlike : I18n.ctx-like;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-toggle-like(); }
             }
 
@@ -135,40 +136,40 @@ export component ContextMenuOverlay inherits Rectangle {
 
             MenuRow {
                 icon: "play-next";
-                label: "Riproduci dopo";
+                label: I18n.ctx-play-next;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-play-next(); }
             }
             MenuRow {
                 icon: "plus";
-                label: "Aggiungi in coda";
+                label: I18n.ctx-add-queue;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-add-queue(); }
             }
             MenuRow {
                 icon: "radio";
-                label: "Avvia radio";
+                label: I18n.ctx-start-radio;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-start-radio(); }
             }
 
             if AppUi.ctx-album-id != "" : MenuRow {
                 icon: "album";
-                label: "Vai all'album";
+                label: I18n.ctx-go-album;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-go-album(); }
             }
             if AppUi.ctx-artist-id != "" : MenuRow {
                 icon: "artist";
-                label: "Vai all'artista";
+                label: I18n.ctx-go-artist;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-go-artist(); }
             }
 
             Rectangle { height: 1px; background: Theme.stroke; }
             MenuRow {
                 icon: "link";
-                label: "Copia link";
+                label: I18n.ctx-copy-link;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-copy-link(); }
             }
             MenuRow {
                 icon: "restore";
-                label: "Apri su YouTube Music";
+                label: I18n.ctx-open-ytm;
                 clicked => { AppUi.ctx-open = false; AppUi.ctx-open-video-browser(); }
             }
         }

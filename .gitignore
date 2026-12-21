@@ -19,6 +19,11 @@
 *.tmp
 *.bak
 
+# Android signing keys (never commit)
+*.jks
+*.keystore
+keystore.properties
+
 # OS & Editor clutter
 .DS_Store
 Thumbs.db
@@ -27,3 +32,7 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Local AI agent skills
+.agents/
+skills-lock.json

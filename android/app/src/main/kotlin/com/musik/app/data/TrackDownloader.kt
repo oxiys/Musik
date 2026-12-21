@@ -2,12 +2,14 @@ package com.musik.app.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
+import java.util.Locale
 import com.musik.app.core.MusikNative
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,7 @@ class SettingsStore(context: Context) {
         dynamicIslandEnabled = prefs.getBoolean("dynamic_island_enabled", true),
         downloadTreeUri = prefs.getString("download_tree_uri", null),
         downloadFolderLabel = prefs.getString("download_folder_label", "").orEmpty(),
+        language = prefs.getString("language", "system").orEmpty().ifBlank { "system" },
     )
 
     fun setDataSaver(enabled: Boolean) {
@@ -77,7 +80,38 @@ class SettingsStore(context: Context) {
         _state.update { it.copy(downloadTreeUri = uri, downloadFolderLabel = label) }
     }
 
+    fun setLanguage(language: String) {
+        val normalized = normalizeLanguageCode(language)
+        prefs.edit().putString("language", normalized).apply()
+        _state.update { it.copy(language = normalized) }
+    }
+
     companion object {
+        const val PREFS_NAME = "musik_settings"
+        const val KEY_LANGUAGE = "language"
+
+        fun normalizeLanguageCode(raw: String?): String = when (raw?.trim()?.lowercase()) {
+            "en" -> "en"
+            "it" -> "it"
+            else -> "system"
+        }
+
+        fun resolveLocale(rawCode: String?): Locale = when (normalizeLanguageCode(rawCode)) {
+            "en" -> Locale.ENGLISH
+            "it" -> Locale.ITALIAN
+            else -> Locale.getDefault()
+        }
+
+        fun wrapContextWithSavedLanguage(base: Context): Context {
+            val prefs = base.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val code = normalizeLanguageCode(prefs.getString(KEY_LANGUAGE, "system"))
+            if (code == "system") return base
+            val locale = resolveLocale(code)
+            val cfg = Configuration(base.resources.configuration)
+            cfg.setLocale(locale)
+            return base.createConfigurationContext(cfg)
+        }
+
         fun formatTreeLabel(uri: Uri): String {
             val rawId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull().orEmpty()
             val cleaned = rawId.substringAfter(':', rawId).trim('/')

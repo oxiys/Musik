@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { LyricsState, NowPlaying } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { AppleIcon } from "icons.slint";
 
 component LyricLineRow inherits Rectangle {
@@ -243,7 +244,7 @@ component SyncedLyricsScroller inherits Rectangle {
                 padding-left: root.compact ? 14px : 18px;
                 padding-top: Theme.sp-4;
                 Text {
-                    text: "Testi sincronizzati · \{LyricsState.provider}";
+                    text: "\{I18n.lyrics-synced-prefix} · \{LyricsState.provider}";
                     font-family: Theme.font-sans;
                     font-size: 11px;
                     font-weight: 500;
@@ -312,8 +313,8 @@ component PlainLyricsScroller inherits Rectangle {
 
             Text {
                 text: LyricsState.provider != ""
-                    ? "Testo statico (non sincronizzato) · Fonte: \{LyricsState.provider}"
-                    : "Testo non sincronizzato disponibile per questo brano";
+                    ? "\{I18n.lyrics-plain-none} · \{LyricsState.provider}"
+                    : I18n.lyrics-plain-none;
                 font-family: Theme.font-sans;
                 font-size: 11px;
                 color: Theme.text-3;
@@ -353,8 +354,8 @@ export component SyncedLyricsView inherits VerticalLayout {
 
             Text {
                 text: LyricsState.kind == "synced"
-                    ? (LyricsState.provider != "" ? "Sincronizzati · \{LyricsState.provider}" : "Sincronizzati")
-                    : (LyricsState.provider != "" ? "Testo · \{LyricsState.provider}" : "Testo non sincronizzato");
+                    ? (LyricsState.provider != "" ? "\{I18n.lyrics-synced-short} · \{LyricsState.provider}" : I18n.lyrics-synced-short)
+                    : (LyricsState.provider != "" ? "\{I18n.lyrics-plain-short} · \{LyricsState.provider}" : I18n.lyrics-plain-none);
                 font-family: Theme.font-sans;
                 font-size: 11px;
                 font-weight: 600;
@@ -411,7 +412,7 @@ export component SyncedLyricsView inherits VerticalLayout {
             }
         }
         Text {
-            text: "Nessun testo trovato per questo brano";
+            text: I18n.lyrics-not-found;
             font-family: Theme.font-sans;
             font-size: Theme.body;
             color: Theme.text-2;

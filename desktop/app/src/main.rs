@@ -2,6 +2,7 @@
 
 mod bridge;
 mod controller;
+mod i18n;
 mod updater;
 
 use anyhow::Result;

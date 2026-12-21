@@ -2,6 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { TrackRow } from "../models.slint";
 import { AppUi } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { GlassPanel, PillButton, PrimaryButton } from "../components/glass-panel.slint";
 import { GlassSearchInput } from "../components/controls.slint";
 import { ListRow } from "../components/list-row.slint";
@@ -50,7 +51,7 @@ export component TrackListPage inherits Rectangle {
             }
             if tracks.length > 0 : PrimaryButton {
                 y: (parent.height - self.height) / 2;
-                label: "Riproduci tutto";
+                label: I18n.library-play-all;
                 icon: "play";
                 clicked => { root.play-index(0); }
             }
@@ -66,7 +67,7 @@ export component TrackListPage inherits Rectangle {
                 min-width: 200px;
                 preferred-width: 300px;
                 max-width: 340px;
-                placeholder: "Filtra per titolo, artista o album…";
+                placeholder: I18n.library-filter-placeholder;
                 shortcut-hint: "";
                 text: AppUi.library-filter;
                 edited(val) => { AppUi.apply-library-filter(val, AppUi.library-sort); }
@@ -87,7 +88,7 @@ export component TrackListPage inherits Rectangle {
         if show-saved-collections && AppUi.saved-collections.length > 0 && AppUi.library-filter == "" : VerticalLayout {
             spacing: Theme.sp-2;
             Text {
-                text: "Album e playlist salvati";
+                text: I18n.library-saved-title;
                 font-family: Theme.font-sans;
                 font-size: Theme.subtitle;
                 font-weight: 700;
@@ -115,8 +116,8 @@ export component TrackListPage inherits Rectangle {
 
         if tracks.length == 0 : EmptyState {
             icon: AppUi.library-filter != "" ? "search" : empty-icon;
-            title: AppUi.library-filter != "" ? "Nessun brano trovato" : empty-title;
-            subtitle: AppUi.library-filter != "" ? "Prova a modificare o svuotare il filtro di ricerca." : empty-subtitle;
+            title: AppUi.library-filter != "" ? I18n.detail-no-tracks-found : empty-title;
+            subtitle: AppUi.library-filter != "" ? I18n.detail-clear-filter-hint : empty-subtitle;
         }
 
         if tracks.length > 0 : ListView {
@@ -178,7 +179,7 @@ export component CreatePlaylistDialog inherits Rectangle {
             spacing: Theme.sp-4;
 
             Text {
-                text: "Nuova playlist locale";
+                text: I18n.library-new-playlist;
                 font-family: Theme.font-sans;
                 font-size: Theme.subtitle;
                 font-weight: 700;
@@ -186,7 +187,7 @@ export component CreatePlaylistDialog inherits Rectangle {
             }
 
             GlassSearchInput {
-                placeholder: "Nome della playlist…";
+                placeholder: I18n.library-playlist-placeholder;
                 shortcut-hint: "";
                 text <=> root.draft-name;
                 submitted(val) => {
@@ -202,14 +203,14 @@ export component CreatePlaylistDialog inherits Rectangle {
                 alignment: end;
                 spacing: Theme.sp-2;
                 PillButton {
-                    label: "Annulla";
+                    label: I18n.cancel;
                     clicked => {
                         root.draft-name = "";
                         AppUi.create-playlist-dialog-open = false;
                     }
                 }
                 PrimaryButton {
-                    label: "Crea";
+                    label: I18n.create;
                     enabled: root.draft-name != "";
                     clicked => {
                         AppUi.create-local-playlist(root.draft-name);

@@ -1,10 +1,32 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
+
+val keystoreProps = Properties().apply {
+  val f = rootProject.file("keystore.properties")
+  if (f.isFile) f.inputStream().use(::load)
+}
+
+fun signingProp(envKey: String, propKey: String): String? =
+  System.getenv(envKey)?.takeIf(String::isNotBlank)
+    ?: keystoreProps.getProperty(propKey)?.takeIf(String::isNotBlank)
+
+val releaseStorePath = signingProp("RELEASE_KEYSTORE_PATH", "storeFile")
+val releaseStorePassword = signingProp("RELEASE_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingProp("RELEASE_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingProp("RELEASE_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning =
+  releaseStorePath != null &&
+    file(releaseStorePath).isFile &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+val allowDebugReleaseSigning = System.getenv("ALLOW_DEBUG_RELEASE_SIGNING") == "true"
 
 android {
   namespace = "com.musik.app"
@@ -14,11 +36,22 @@ android {
     applicationId = "com.musik.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 13
-    versionName = "0.1.12"
+    versionCode = 14
+    versionName = "0.1.13"
 
     ndk {
       abiFilters += listOf("arm64-v8a")
+    }
+  }
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = file(releaseStorePath!!)
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
     }
   }
 
@@ -26,7 +59,11 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
-      signingConfig = signingConfigs.getByName("debug")
+      signingConfig = if (hasReleaseSigning) {
+        signingConfigs.getByName("release")
+      } else {
+        signingConfigs.getByName("debug")
+      }
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro",
@@ -53,6 +90,17 @@ android {
     jniLibs {
       useLegacyPackaging = false
     }
+  }
+}
+
+gradle.taskGraph.whenReady {
+  val buildsRelease = allTasks.any {
+    it.project == project && (it.name.contains("assembleRelease") || it.name.contains("bundleRelease"))
+  }
+  if (buildsRelease && System.getenv("CI") == "true" && !hasReleaseSigning && !allowDebugReleaseSigning) {
+    throw GradleException(
+      "Release signing keystore is required in CI. Configure RELEASE_KEYSTORE_* secrets (or legacy DEBUG_KEYSTORE_BASE64).",
+    )
   }
 }
 

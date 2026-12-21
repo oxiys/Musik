@@ -14,12 +14,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,6 +114,15 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { /* Media notification displays cleanly when granted */ }
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val wrapped = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            com.musik.app.data.SettingsStore.wrapContextWithSavedLanguage(newBase)
+        } else {
+            newBase
+        }
+        super.attachBaseContext(wrapped)
+    }
+
     override fun onStart() {
         super.onStart()
         (applicationContext as? MusikApplication)?.setAppForeground(true)
@@ -195,141 +210,178 @@ class MainActivity : ComponentActivity() {
                                 .weight(1f)
                                 .fillMaxWidth(),
                         ) {
-                            // Active Main Tab
-                            when (ui.activeTab) {
-                        "home" -> HomeScreen(
-                            ui = ui,
-                            currentTrackId = playback.currentTrack?.id,
-                            pcConnected = connectState.isConnected,
-                            onSetFeedMode = vm::setFeedMode,
-                            onRefresh = {
-                                if (ui.feedMode == 0) vm.refreshHome(forcePersonalRefresh = true) else vm.refreshExplore()
-                            },
-                            onOpenItem = vm::openShelfItem,
-                            onPlayTrack = { vm.playSingleWithRadio(it) },
-                            onTrackMore = { vm.openTrackMenu(it) },
-                            onOpenArtist = vm::openTrackArtist,
-                            onOpenConnect = { vm.openConnect(true) },
-                            bottomPadding = contentBottomPad,
-                        )
-                        "search" -> SearchScreen(
-                            ui = ui,
-                            currentTrackId = playback.currentTrack?.id,
-                            downloadedIds = downloadedIds,
-                            downloadingIds = downloadingIds,
-                            onQueryChange = vm::updateSearchQuery,
-                            onFilterChange = vm::setSearchFilter,
-                            onSubmit = { vm.submitSearch() },
-                            onAcceptSuggestion = vm::acceptSuggestion,
-                            onAcceptInline = vm::acceptInlineCompletion,
-                            onClearHistory = vm::clearSearchHistory,
-                            onOpenItem = vm::openShelfItem,
-                            onPlayTrack = { vm.playSingleWithRadio(it) },
-                            onToggleLike = vm::toggleLike,
-                            onToggleDownload = vm::toggleDownload,
-                            onRemoveRecent = vm::removeRecentTrack,
-                            onTrackMore = { tr, ctx -> vm.openTrackMenu(tr, context = ctx) },
-                            bottomPadding = contentBottomPad,
-                        )
-                        "library" -> LibraryScreen(
-                            ui = ui,
-                            currentTrackId = playback.currentTrack?.id,
-                            downloads = downloads,
-                            downloadedIds = downloadedIds,
-                            downloadingIds = downloadingIds,
-                            onPlayTracks = vm::playTracks,
-                            onToggleLike = vm::toggleLike,
-                            onToggleDownload = vm::toggleDownload,
-                            onCreatePlaylist = vm::createPlaylist,
-                            onDeletePlaylist = vm::deletePlaylist,
-                            onRemoveRecent = vm::removeRecentTrack,
-                            onOpenDetail = vm::openDetail,
-                            onTrackMore = { tr, ctx -> vm.openTrackMenu(tr, context = ctx) },
-                            bottomPadding = contentBottomPad,
-                        )
-                        "settings" -> SettingsScreen(
-                            settings = settings,
-                            downloads = downloads,
-                            importProgress = ui.importProgress,
-                            updateState = updateState,
-                            lyricsOffsetMs = playback.lyricsOffsetMs,
-                            pcConnected = connectState.isConnected,
-                            pcDeviceName = connectState.remote.deviceName,
-                            overlayGranted = overlayGranted,
-                            onPickDownloadFolder = { folderPickerLauncher.launch(null) },
-                            onResetDownloadFolder = vm::resetDownloadFolder,
-                            onClearCaches = vm::clearCaches,
-                            onImportFile = { intoFav ->
-                                pendingImportIntoFavorites = intoFav
-                                importFileLauncher.launch(arrayOf("*/*"))
-                            },
-                            onImportUrl = vm::importLibraryFromUrl,
-                            onExportLibrary = { exportLibraryLauncher.launch("musik-backup.json") },
-                            onSetDataSaver = vm::setDataSaver,
-                            onSetAudioOnlyRadio = vm::setAudioOnlyRadio,
-                            onSetSleepTimer = vm::setSleepTimer,
-                            onAdjustLyricsOffset = vm::adjustLyricsOffset,
-                            onSetDynamicIslandEnabled = vm::setDynamicIslandEnabled,
-                            onRequestOverlay = ::openOverlayPermissionSettings,
-                            onOpenConnect = { vm.openConnect(true) },
-                            onCheckUpdates = vm::checkForUpdatesManual,
-                            onOpenUpdateSheet = vm::openUpdateDialog,
-                            bottomPadding = contentBottomPad,
-                        )
-                    }
+                            // Active Main Tab (lightweight RenderThread fade-through, 0% idle CPU)
+                            AnimatedContent(
+                                targetState = ui.activeTab,
+                                transitionSpec = {
+                                    (
+                                        fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                            scaleIn(initialScale = 0.985f, animationSpec = tween(180, easing = FastOutSlowInEasing))
+                                        ) togetherWith fadeOut(tween(110))
+                                },
+                                label = "mainTab",
+                            ) { activeTab ->
+                                when (activeTab) {
+                                    "home" -> HomeScreen(
+                                        ui = ui,
+                                        currentTrackId = playback.currentTrack?.id,
+                                        pcConnected = connectState.isConnected,
+                                        onSetFeedMode = vm::setFeedMode,
+                                        onRefresh = {
+                                            if (ui.feedMode == 0) vm.refreshHome(forcePersonalRefresh = true) else vm.refreshExplore()
+                                        },
+                                        onOpenItem = vm::openShelfItem,
+                                        onPlayTrack = { vm.playSingleWithRadio(it) },
+                                        onTrackMore = { vm.openTrackMenu(it) },
+                                        onOpenArtist = vm::openTrackArtist,
+                                        onOpenConnect = { vm.openConnect(true) },
+                                        bottomPadding = contentBottomPad,
+                                    )
+                                    "search" -> SearchScreen(
+                                        ui = ui,
+                                        currentTrackId = playback.currentTrack?.id,
+                                        downloadedIds = downloadedIds,
+                                        downloadingIds = downloadingIds,
+                                        onQueryChange = vm::updateSearchQuery,
+                                        onFilterChange = vm::setSearchFilter,
+                                        onSubmit = { vm.submitSearch() },
+                                        onAcceptSuggestion = vm::acceptSuggestion,
+                                        onAcceptInline = vm::acceptInlineCompletion,
+                                        onClearHistory = vm::clearSearchHistory,
+                                        onOpenItem = vm::openShelfItem,
+                                        onPlayTrack = { vm.playSingleWithRadio(it) },
+                                        onToggleLike = vm::toggleLike,
+                                        onToggleDownload = vm::toggleDownload,
+                                        onRemoveRecent = vm::removeRecentTrack,
+                                        onTrackMore = { tr, ctx -> vm.openTrackMenu(tr, context = ctx) },
+                                        bottomPadding = contentBottomPad,
+                                    )
+                                    "library" -> LibraryScreen(
+                                        ui = ui,
+                                        currentTrackId = playback.currentTrack?.id,
+                                        downloads = downloads,
+                                        downloadedIds = downloadedIds,
+                                        downloadingIds = downloadingIds,
+                                        onPlayTracks = vm::playTracks,
+                                        onToggleLike = vm::toggleLike,
+                                        onToggleDownload = vm::toggleDownload,
+                                        onCreatePlaylist = vm::createPlaylist,
+                                        onDeletePlaylist = vm::deletePlaylist,
+                                        onRemoveRecent = vm::removeRecentTrack,
+                                        onOpenDetail = vm::openDetail,
+                                        onTrackMore = { tr, ctx -> vm.openTrackMenu(tr, context = ctx) },
+                                        bottomPadding = contentBottomPad,
+                                    )
+                                    "settings" -> SettingsScreen(
+                                        settings = settings,
+                                        downloads = downloads,
+                                        importProgress = ui.importProgress,
+                                        updateState = updateState,
+                                        lyricsOffsetMs = playback.lyricsOffsetMs,
+                                        pcConnected = connectState.isConnected,
+                                        pcDeviceName = connectState.remote.deviceName,
+                                        overlayGranted = overlayGranted,
+                                        onPickDownloadFolder = { folderPickerLauncher.launch(null) },
+                                        onResetDownloadFolder = vm::resetDownloadFolder,
+                                        onClearCaches = vm::clearCaches,
+                                        onImportFile = { intoFav ->
+                                            pendingImportIntoFavorites = intoFav
+                                            importFileLauncher.launch(arrayOf("*/*"))
+                                        },
+                                        onImportUrl = vm::importLibraryFromUrl,
+                                        onExportLibrary = { exportLibraryLauncher.launch("musik-backup.json") },
+                                        onSetDataSaver = vm::setDataSaver,
+                                        onSetAudioOnlyRadio = vm::setAudioOnlyRadio,
+                                        onSetSleepTimer = vm::setSleepTimer,
+                                        onAdjustLyricsOffset = vm::adjustLyricsOffset,
+                                        onSetDynamicIslandEnabled = vm::setDynamicIslandEnabled,
+                                        onSetLanguage = { code -> vm.setLanguage(code, this@MainActivity) },
+                                        onRequestOverlay = ::openOverlayPermissionSettings,
+                                        onOpenConnect = { vm.openConnect(true) },
+                                        onCheckUpdates = vm::checkForUpdatesManual,
+                                        onOpenUpdateSheet = vm::openUpdateDialog,
+                                        bottomPadding = contentBottomPad,
+                                    )
+                                }
+                            }
 
-                    // Collection / Artist Detail Overlay
-                    if (ui.detail.destination != null) {
-                        DetailScreen(
-                            detail = ui.detail,
-                            likedIds = ui.likedIds,
-                            currentTrackId = playback.currentTrack?.id,
-                            downloadedIds = downloadedIds,
-                            downloadingIds = downloadingIds,
-                            onBack = vm::closeDetail,
-                            onPlayTracks = vm::playTracks,
-                            onToggleLike = vm::toggleLike,
-                            onToggleDownload = vm::toggleDownload,
-                            onToggleSave = vm::toggleSaveCurrentCollection,
-                            onOpenItem = vm::openShelfItem,
-                            onRemoveLocalTrack = vm::removeTrackFromLocalPlaylist,
-                            onTrackMore = { tr, ctx, pos ->
-                                vm.openTrackMenu(tr, context = ctx, localPlaylistPos = pos)
-                            },
-                            bottomPadding = contentBottomPad,
-                        )
-                    }
+                            // Collection / Artist Detail Overlay (smooth slide + fade, retains state on exit)
+                            var lastDetail by remember { mutableStateOf(ui.detail) }
+                            if (ui.detail.destination != null) {
+                                lastDetail = ui.detail
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = ui.detail.destination != null,
+                                enter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
+                                    fadeIn(tween(190)),
+                                exit = slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 6 } +
+                                    fadeOut(tween(140)),
+                            ) {
+                                val shownDetail = if (ui.detail.destination != null) ui.detail else lastDetail
+                                DetailScreen(
+                                    detail = shownDetail,
+                                    likedIds = ui.likedIds,
+                                    currentTrackId = playback.currentTrack?.id,
+                                    downloadedIds = downloadedIds,
+                                    downloadingIds = downloadingIds,
+                                    onBack = vm::closeDetail,
+                                    onPlayTracks = vm::playTracks,
+                                    onToggleLike = vm::toggleLike,
+                                    onToggleDownload = vm::toggleDownload,
+                                    onToggleSave = vm::toggleSaveCurrentCollection,
+                                    onOpenItem = vm::openShelfItem,
+                                    onRemoveLocalTrack = vm::removeTrackFromLocalPlaylist,
+                                    onTrackMore = { tr, ctx, pos ->
+                                        vm.openTrackMenu(tr, context = ctx, localPlaylistPos = pos)
+                                    },
+                                    bottomPadding = contentBottomPad,
+                                )
+                            }
 
-                    // Musik Connect Overlay (opened from Home top-right, Settings, or Now Playing handoff)
-                    if (ui.connectOpen) {
-                        ConnectScreen(
-                            connectState = connectState,
-                            connect = vm.connect,
-                            hasPhoneTrack = playback.currentTrack != null,
-                            onBack = { vm.openConnect(false) },
-                            onScanQr = ::launchQrScanner,
-                            onHandoffPcToPhone = vm::handoffPcToPhone,
-                            onHandoffPhoneToPc = vm::handoffPhoneToPc,
-                            bottomPadding = contentBottomPad,
-                        )
-                    }
+                            // Musik Connect Overlay (smooth vertical slide + fade)
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = ui.connectOpen,
+                                enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 10 } +
+                                    fadeIn(tween(190)),
+                                exit = slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { it / 10 } +
+                                    fadeOut(tween(140)),
+                            ) {
+                                ConnectScreen(
+                                    connectState = connectState,
+                                    connect = vm.connect,
+                                    hasPhoneTrack = playback.currentTrack != null,
+                                    onBack = { vm.openConnect(false) },
+                                    onScanQr = ::launchQrScanner,
+                                    onHandoffPcToPhone = vm::handoffPcToPhone,
+                                    onHandoffPhoneToPc = vm::handoffPhoneToPc,
+                                    bottomPadding = contentBottomPad,
+                                )
+                            }
 
-                            // Floating Mini-Player (unmounted while opaque NowPlayingSheet covers screen to save 1 Hz redraws)
-                            if (!ui.nowPlayingOpen) {
-                                playback.currentTrack?.let { track ->
-                                    Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-                                        FloatingMiniPlayer(
-                                            track = track,
-                                            isPlaying = playback.isPlaying,
-                                            isLoading = playback.isLoading,
-                                            durMs = playback.durMs,
-                                            positionMsFlow = vm.positionMs,
-                                            onOpenNowPlaying = { vm.openNowPlaying(true) },
-                                            onTogglePlay = vm::togglePlayPause,
-                                            onNext = vm::next,
-                                            onPrevious = vm::previous,
-                                        )
-                                    }
+                            // Floating Mini-Player (slides cleanly in/out; unmounted while opaque NowPlayingSheet covers screen)
+                            var lastMiniTrack by remember { mutableStateOf(playback.currentTrack) }
+                            if (playback.currentTrack != null) {
+                                lastMiniTrack = playback.currentTrack
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = !ui.nowPlayingOpen && playback.currentTrack != null,
+                                enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
+                                exit = slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(120)),
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            ) {
+                                val miniTrack = playback.currentTrack ?: lastMiniTrack
+                                if (miniTrack != null) {
+                                    FloatingMiniPlayer(
+                                        track = miniTrack,
+                                        isPlaying = playback.isPlaying,
+                                        isLoading = playback.isLoading,
+                                        durMs = playback.durMs,
+                                        positionMsFlow = vm.positionMs,
+                                        onOpenNowPlaying = { vm.openNowPlaying(true) },
+                                        onTogglePlay = vm::togglePlayPause,
+                                        onNext = vm::next,
+                                        onPrevious = vm::previous,
+                                    )
                                 }
                             }
                         }

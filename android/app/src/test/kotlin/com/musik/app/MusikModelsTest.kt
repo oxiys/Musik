@@ -1,5 +1,7 @@
 package com.musik.app
 
+import com.musik.app.connect.isLoopbackHost
+import com.musik.app.connect.isPrivateLanHost
 import com.musik.app.data.LyricLine
 import com.musik.app.data.RemoteState
 import com.musik.app.data.Track
@@ -9,6 +11,7 @@ import com.musik.app.data.formatDurationMs
 import com.musik.app.data.resizeGoogleThumb
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,5 +94,19 @@ class MusikModelsTest {
             "",
             computeInlineCompletionSuffix("   ", listOf("fullychop")),
         )
+    }
+
+    @Test
+    fun privateLanHostValidationAllowsOnlyLocalAddresses() {
+        assertTrue(isLoopbackHost("127.0.0.1"))
+        assertTrue(isLoopbackHost("localhost"))
+        assertTrue(isLoopbackHost("::1"))
+        assertTrue(isPrivateLanHost("192.168.1.42"))
+        assertTrue(isPrivateLanHost("10.0.0.5"))
+        assertTrue(isPrivateLanHost("172.16.4.8"))
+        assertTrue(isPrivateLanHost("desktop.local"))
+        assertFalse(isPrivateLanHost("172.32.0.1"))
+        assertFalse(isPrivateLanHost("8.8.8.8"))
+        assertFalse(isPrivateLanHost("example.com"))
     }
 }

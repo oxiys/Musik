@@ -406,6 +406,7 @@ data class AppSettingsUi(
     val dynamicIslandEnabled: Boolean = true,
     val downloadTreeUri: String? = null,
     val downloadFolderLabel: String = "",
+    val language: String = "system",
 )
 
 @Serializable

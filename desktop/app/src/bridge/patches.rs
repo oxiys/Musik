@@ -50,8 +50,15 @@ impl UiBridge {
                     } else {
                         np.set_has_track(false);
                         np.set_track_id("".into());
-                        np.set_title("Nessun brano".into());
-                        np.set_artist("Scegli qualcosa da ascoltare".into());
+                        let lang = UiLang::from_setting(&self.current_settings.language);
+                        np.set_title(lang.pick("No track", "Nessun brano").into());
+                        np.set_artist(
+                            lang.pick(
+                                "Pick something to listen to",
+                                "Scegli qualcosa da ascoltare",
+                            )
+                            .into(),
+                        );
                         np.set_album("".into());
                         np.set_liked(false);
                         np.set_has_cover(false);
@@ -161,10 +168,10 @@ impl UiBridge {
                         }
                     })
                     .unwrap_or_default();
-                let source_label = info
-                    .as_ref()
-                    .map(|i| i.source.label())
-                    .unwrap_or_else(|| String::from("Nessuna riproduzione"));
+                let source_label = info.as_ref().map(|i| i.source.label()).unwrap_or_else(|| {
+                    let lang = UiLang::from_setting(&self.current_settings.language);
+                    String::from(lang.pick("None yet", "Nessuna riproduzione"))
+                });
                 self.update_now_playing_globals(&app, mini.as_ref(), |np| {
                     np.set_track_info_text(text.as_str().into());
                     np.set_codec_badge(badge.as_str().into());
@@ -717,11 +724,13 @@ impl UiBridge {
                         let thumb = p.cover_thumb.clone().unwrap_or_default();
                         let existing_img = prev_covers.get(&thumb).cloned();
                         let has_cover = existing_img.is_some();
+                        let unit = UiLang::from_setting(&self.current_settings.language)
+                            .pick("tracks", "brani");
                         PlaylistSummary {
                             id: p.id as i32,
                             name: p.name.as_str().into(),
                             initial: initial.into(),
-                            count_text: format!("{} brani", p.track_count).into(),
+                            count_text: format!("{} {unit}", p.track_count).into(),
                             thumb_url: thumb.into(),
                             cover: existing_img.unwrap_or_default(),
                             has_cover,
@@ -780,7 +789,8 @@ impl UiBridge {
                 ui.set_detail_kind("local".into());
                 ui.set_active_local_playlist_id(playlist.id as i32);
                 ui.set_detail_title(playlist.name.into());
-                ui.set_detail_subtitle("Libreria locale".into());
+                let lang = UiLang::from_setting(&self.current_settings.language);
+                ui.set_detail_subtitle(lang.pick("Local library", "Libreria locale").into());
                 ui.set_detail_meta(format_total_duration(&tracks).into());
                 ui.set_detail_has_more(false);
                 ui.set_detail_has_cover(false);
@@ -814,8 +824,10 @@ impl UiBridge {
                 let theme_changed = s.theme != self.current_settings.theme;
                 let accent_mode_changed = s.accent_mode != self.current_settings.accent_mode;
                 let intensity_changed = s.cover_intensity != self.current_settings.cover_intensity;
+                let lang_changed = s.language != self.current_settings.language;
                 let animations = s.animations;
                 self.current_settings = s.clone();
+                let lang_i = UiLang::setting_to_mode(&s.language);
                 let theme_i = match s.theme {
                     ThemeMode::System => 0,
                     ThemeMode::Dark => 1,
@@ -838,6 +850,7 @@ impl UiBridge {
                 let eq_preset_i = s.eq_preset.to_index();
                 let eq = s.eq_bands;
                 let apply_st = |st: SettingsState<'_>| {
+                    st.set_language_mode(lang_i);
                     st.set_theme_mode(theme_i);
                     st.set_accent_mode(accent_i);
                     st.set_cover_intensity(i32::from(s.cover_intensity));
@@ -860,6 +873,14 @@ impl UiBridge {
                     st.set_remote_enabled(s.remote_enabled);
                 };
                 apply_st(app.global::<SettingsState>());
+                if lang_changed {
+                    apply_i18n(
+                        &app,
+                        mini.as_ref(),
+                        self.tray_menu.upgrade().as_ref(),
+                        UiLang::from_setting(&s.language),
+                    );
+                }
                 app.global::<Theme>().set_animations_enabled(animations);
                 if let Some(ref m) = mini {
                     m.global::<Theme>().set_animations_enabled(animations);
@@ -1003,18 +1024,22 @@ impl UiBridge {
                 st.set_remote_pair_url(pair_url.into());
                 st.set_remote_addr(display_addr.into());
                 st.set_remote_clients_count(clients_count as i32);
+                let lang = UiLang::from_setting(&self.current_settings.language);
                 let status_text = if !enabled {
-                    String::from("Disattivato")
+                    String::from(lang.pick("Disabled", "Disattivato"))
                 } else if let Some(err) = error {
-                    format!("Errore: {err}")
+                    format!("{}: {err}", lang.pick("Error", "Errore"))
                 } else if !listening {
-                    String::from("Avvio…")
+                    String::from(lang.pick("Starting…", "Avvio…"))
                 } else if clients_count == 0 {
-                    String::from("In ascolto su Wi-Fi")
+                    String::from(lang.pick("Listening on Wi-Fi", "In ascolto su Wi-Fi"))
                 } else if clients_count == 1 {
-                    String::from("1 telefono connesso")
+                    String::from(lang.pick("1 phone connected", "1 telefono connesso"))
                 } else {
-                    format!("{clients_count} dispositivi connessi")
+                    match lang {
+                        UiLang::En => format!("{clients_count} devices connected"),
+                        UiLang::It => format!("{clients_count} dispositivi connessi"),
+                    }
                 };
                 st.set_remote_status_text(status_text.into());
                 if qr_size > 0 && !qr_rgba.is_empty() {
@@ -2189,11 +2214,13 @@ impl UiBridge {
             .map(|p| {
                 let pid = p.id as i32;
                 let (cover, has_cover) = covers.remove(&pid).unwrap_or((Image::default(), false));
+                let unit =
+                    UiLang::from_setting(&self.current_settings.language).pick("tracks", "brani");
                 PlaylistSummary {
                     id: pid,
                     name: p.name.as_str().into(),
                     initial: playlist_monogram(&p.name).into(),
-                    count_text: format!("{} brani", p.track_count).into(),
+                    count_text: format!("{} {unit}", p.track_count).into(),
                     thumb_url: p.cover_thumb.clone().unwrap_or_default().into(),
                     cover,
                     has_cover,

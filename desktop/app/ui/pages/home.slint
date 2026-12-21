@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { CardItem, HomeArtistChip, ShelfSection } from "../models.slint";
 import { AppUi } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { IconButton, PillButton, PrimaryButton } from "../components/glass-panel.slint";
 import { AppleIcon } from "../components/icons.slint";
 import { MediaShelf } from "../components/media-shelf.slint";
@@ -126,8 +127,8 @@ export component ShelfFeedPage inherits Rectangle {
 
     if !loading && error-msg == "" && shelves.length == 0 : EmptyState {
         icon: "home";
-        title: "Nessun contenuto disponibile";
-        subtitle: "Premi Ctrl+F per cercare brani, album o artisti.";
+        title: I18n.home-empty-title;
+        subtitle: I18n.home-empty-sub;
     }
 
     if shelves.length > 0 : ScrollView {
@@ -141,7 +142,7 @@ export component ShelfFeedPage inherits Rectangle {
                 spacing: Theme.sp-3;
 
                 Text {
-                    text: "Riprendi ad ascoltare";
+                    text: I18n.home-quick-picks;
                     font-family: Theme.font-sans;
                     font-size: Theme.subtitle;
                     font-weight: 800;
@@ -223,7 +224,7 @@ export component ShelfFeedPage inherits Rectangle {
                             alignment: space-between;
 
                             Text {
-                                text: heading == "Home" ? "IN EVIDENZA OGGI" : "SCOPRI NUOVA MUSICA";
+                                text: heading == "Home" ? I18n.home-hero-kicker : I18n.explore-hero-kicker;
                                 font-family: Theme.font-sans;
                                 font-size: 11px;
                                 font-weight: 700;
@@ -296,7 +297,7 @@ export component ShelfFeedPage inherits Rectangle {
                             alignment: start;
 
                             PrimaryButton {
-                                label: "Ascolta subito";
+                                label: I18n.home-listen-now;
                                 icon: "play";
                                 clicked => {
                                     AppUi.open-card(
@@ -307,7 +308,7 @@ export component ShelfFeedPage inherits Rectangle {
                             }
 
                             if shelves[0].items[root.safe-hero-idx].kind == "track" : PillButton {
-                                label: "Avvia radio";
+                                label: I18n.home-start-radio;
                                 icon: "radio";
                                 clicked => {
                                     AppUi.start-radio-card(
@@ -327,7 +328,7 @@ export component ShelfFeedPage inherits Rectangle {
                 spacing: Theme.sp-3;
 
                 Text {
-                    text: "I tuoi artisti preferiti";
+                    text: I18n.home-top-artists;
                     font-family: Theme.font-sans;
                     font-size: Theme.subtitle;
                     font-weight: 800;
@@ -409,7 +410,7 @@ export component ShelfFeedPage inherits Rectangle {
             }
 
             if heading == "Home" && AppUi.home-heavy-rotation.length > 0 : MediaShelf {
-                title: "Più ascoltati";
+                title: I18n.home-heavy-rotation;
                 items: AppUi.home-heavy-rotation;
                 skip-index: -1;
                 card-clicked(kind, id) => { AppUi.open-card(kind, id); }

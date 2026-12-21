@@ -143,7 +143,7 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MusikApplication
     private val repo = app.repository
     private val playback = app.playbackManager
-    val connect = MusikConnectClient(app, app.sharedHttpClient, repo.json)
+    val connect = MusikConnectClient(app, app.lanHttpClient, repo.json)
     val settingsState: StateFlow<AppSettingsUi> = app.settingsStore.state
     val downloadsState: StateFlow<Map<String, DownloadedTrack>> = app.trackDownloader.downloads
     val downloadingIds: StateFlow<Set<String>> = app.trackDownloader.downloadingIds
@@ -1050,6 +1050,23 @@ class MusikViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsStore.setDynamicIslandEnabled(enabled)
         if (!enabled) {
             app.onDismissBackgroundIsland?.invoke()
+        }
+    }
+
+    fun setLanguage(code: String, activity: android.app.Activity?) {
+        val normalized = com.musik.app.data.SettingsStore.normalizeLanguageCode(code)
+        val prev = app.settingsStore.state.value.language
+        app.settingsStore.setLanguage(normalized)
+        if (normalized == prev) return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val lm = app.getSystemService(android.app.LocaleManager::class.java)
+            lm?.applicationLocales = if (normalized == "system") {
+                android.os.LocaleList.getEmptyLocaleList()
+            } else {
+                android.os.LocaleList.forLanguageTags(normalized)
+            }
+        } else {
+            activity?.recreate()
         }
     }
 

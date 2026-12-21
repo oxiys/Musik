@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { AppUi, NowPlaying, SettingsState } from "../state.slint";
+import { I18n } from "../i18n.slint";
 import { GlassPanel, IconButton, PillButton, PrimaryButton } from "glass-panel.slint";
 import { GlassSearchInput, GlassSlider } from "controls.slint";
 import { AppleIcon } from "icons.slint";
@@ -43,7 +44,7 @@ export component RenamePlaylistDialog inherits Rectangle {
             spacing: Theme.sp-4;
 
             Text {
-                text: "Rinomina playlist";
+                text: I18n.rename-playlist-title;
                 font-family: Theme.font-sans;
                 font-size: Theme.subtitle;
                 font-weight: 700;
@@ -51,7 +52,7 @@ export component RenamePlaylistDialog inherits Rectangle {
             }
 
             GlassSearchInput {
-                placeholder: "Nuovo nome playlist…";
+                placeholder: I18n.rename-playlist-placeholder;
                 shortcut-hint: "";
                 text <=> root.draft-name;
                 submitted(val) => {
@@ -66,11 +67,11 @@ export component RenamePlaylistDialog inherits Rectangle {
                 alignment: end;
                 spacing: Theme.sp-2;
                 PillButton {
-                    label: "Annulla";
+                    label: I18n.cancel;
                     clicked => { AppUi.rename-playlist-dialog-open = false; }
                 }
                 PrimaryButton {
-                    label: "Salva";
+                    label: I18n.save;
                     enabled: root.draft-name != "";
                     clicked => {
                         AppUi.rename-local-playlist(AppUi.active-local-playlist-id, root.draft-name);
@@ -207,7 +208,7 @@ export component AudioEqPopover inherits Rectangle {
                 HorizontalLayout {
                     alignment: space-between;
                     Text {
-                        text: "Equalizzatore";
+                        text: I18n.eq-title;
                         font-family: Theme.font-sans;
                         font-size: Theme.caption;
                         font-weight: 700;
@@ -216,7 +217,7 @@ export component AudioEqPopover inherits Rectangle {
                         vertical-alignment: center;
                     }
                     if SettingsState.eq-preset != 0 : PillButton {
-                        label: "Reset Flat";
+                        label: I18n.eq-reset-flat;
                         clicked => { SettingsState.apply-eq-preset(0); }
                     }
                 }
@@ -226,8 +227,8 @@ export component AudioEqPopover inherits Rectangle {
                     PillButton { label: "Flat"; selected: SettingsState.eq-preset == 0; clicked => { SettingsState.apply-eq-preset(0); } }
                     PillButton { label: "Bass"; selected: SettingsState.eq-preset == 1; clicked => { SettingsState.apply-eq-preset(1); } }
                     PillButton { label: "Vocal"; selected: SettingsState.eq-preset == 2; clicked => { SettingsState.apply-eq-preset(2); } }
-                    PillButton { label: "Notte"; selected: SettingsState.eq-preset == 3; clicked => { SettingsState.apply-eq-preset(3); } }
-                    PillButton { label: "Alti"; selected: SettingsState.eq-preset == 4; clicked => { SettingsState.apply-eq-preset(4); } }
+                    PillButton { label: I18n.eq-night; selected: SettingsState.eq-preset == 3; clicked => { SettingsState.apply-eq-preset(3); } }
+                    PillButton { label: I18n.eq-treble; selected: SettingsState.eq-preset == 4; clicked => { SettingsState.apply-eq-preset(4); } }
                 }
 
                 VerticalLayout {
@@ -283,7 +284,7 @@ export component AudioEqPopover inherits Rectangle {
                     PillButton { label: "30m";   selected: NowPlaying.sleep-timer-mode == 2; clicked => { NowPlaying.set-sleep-timer(2); } }
                     PillButton { label: "45m";   selected: NowPlaying.sleep-timer-mode == 3; clicked => { NowPlaying.set-sleep-timer(3); } }
                     PillButton { label: "60m";   selected: NowPlaying.sleep-timer-mode == 4; clicked => { NowPlaying.set-sleep-timer(4); } }
-                    PillButton { label: "Fine";  selected: NowPlaying.sleep-timer-mode == 5; clicked => { NowPlaying.set-sleep-timer(5); } }
+                    PillButton { label: I18n.end-short;  selected: NowPlaying.sleep-timer-mode == 5; clicked => { NowPlaying.set-sleep-timer(5); } }
                 }
             }
         }
@@ -374,7 +375,7 @@ export component ShortcutsOverlay inherits Rectangle {
                         icon-color: Theme.accent;
                     }
                     Text {
-                        text: "Scorciatoie da tastiera";
+                        text: I18n.shortcuts-title;
                         font-family: Theme.font-sans;
                         font-size: Theme.subtitle;
                         font-weight: 700;
@@ -399,19 +400,19 @@ export component ShortcutsOverlay inherits Rectangle {
                     horizontal-stretch: 1;
                     spacing: 6px;
                     Text {
-                        text: "RIPRODUZIONE";
+                        text: I18n.shortcuts-playback;
                         font-family: Theme.font-sans;
                         font-size: 11px;
                         font-weight: 700;
                         letter-spacing: 0.7px;
                         color: Theme.text-3;
                     }
-                    ShortcutRow { desc: "Riproduci / Pausa"; keys: "Spazio"; }
-                    ShortcutRow { desc: "Indietro / Avanti 5s"; keys: "← / →"; }
-                    ShortcutRow { desc: "Brano prec. / succ."; keys: "Ctrl + ← / →"; }
-                    ShortcutRow { desc: "Alza / Abbassa volume"; keys: "Ctrl + ↑ / ↓"; }
-                    ShortcutRow { desc: "Mi piace brano attivo"; keys: "H"; }
-                    ShortcutRow { desc: "Audio EQ & Sleep Timer"; keys: "E"; }
+                    ShortcutRow { desc: I18n.sc-play-pause; keys: I18n.sc-space-key; }
+                    ShortcutRow { desc: I18n.sc-seek; keys: "← / →"; }
+                    ShortcutRow { desc: I18n.sc-prev-next; keys: "Ctrl + ← / →"; }
+                    ShortcutRow { desc: I18n.sc-volume; keys: "Ctrl + ↑ / ↓"; }
+                    ShortcutRow { desc: I18n.sc-like; keys: "H"; }
+                    ShortcutRow { desc: I18n.sc-audio; keys: "E"; }
                 }
 
                 Rectangle { width: 1px; background: Theme.separator; }
@@ -420,22 +421,22 @@ export component ShortcutsOverlay inherits Rectangle {
                     horizontal-stretch: 1;
                     spacing: 6px;
                     Text {
-                        text: "NAVIGAZIONE E VISTE";
+                        text: I18n.shortcuts-navigation;
                         font-family: Theme.font-sans;
                         font-size: 11px;
                         font-weight: 700;
                         letter-spacing: 0.7px;
                         color: Theme.text-3;
                     }
-                    ShortcutRow { desc: "Cerca subito"; keys: "Ctrl + F"; }
-                    ShortcutRow { desc: "Espandi / Comprimi sidebar"; keys: "Ctrl + B"; }
-                    ShortcutRow { desc: "Indietro / Avanti pagina"; keys: "Alt + ← / →"; }
-                    ShortcutRow { desc: "Apri / Chiudi Testi"; keys: "L"; }
-                    ShortcutRow { desc: "Apri / Chiudi Coda"; keys: "Q"; }
-                    ShortcutRow { desc: "Modalità Focus Karaoke"; keys: "F"; }
-                    ShortcutRow { desc: "Dynamic Island"; keys: "Ctrl + M"; }
-                    ShortcutRow { desc: "Mostra scorciatoie"; keys: "?"; }
-                    ShortcutRow { desc: "Chiudi pannelli / Esci"; keys: "Esc"; }
+                    ShortcutRow { desc: I18n.sc-search; keys: "Ctrl + F"; }
+                    ShortcutRow { desc: I18n.sc-sidebar; keys: "Ctrl + B"; }
+                    ShortcutRow { desc: I18n.sc-history; keys: "Alt + ← / →"; }
+                    ShortcutRow { desc: I18n.sc-lyrics; keys: "L"; }
+                    ShortcutRow { desc: I18n.sc-queue; keys: "Q"; }
+                    ShortcutRow { desc: I18n.sc-focus; keys: "F"; }
+                    ShortcutRow { desc: I18n.sc-island; keys: "Ctrl + M"; }
+                    ShortcutRow { desc: I18n.sc-help; keys: "?"; }
+                    ShortcutRow { desc: I18n.sc-esc; keys: "Esc"; }
                 }
             }
         }
@@ -522,7 +523,7 @@ export component PlaylistPickerDialog inherits Rectangle {
                         spacing: 2px;
 
                         Text {
-                            text: "Salva nelle playlist";
+                            text: I18n.picker-title;
                             font-family: Theme.font-sans;
                             font-size: 15px;
                             font-weight: 700;
@@ -561,7 +562,7 @@ export component PlaylistPickerDialog inherits Rectangle {
                 GlassSearchInput {
                     horizontal-stretch: 1;
                     height: 36px;
-                    placeholder: "Nuova playlist…";
+                    placeholder: I18n.picker-placeholder;
                     shortcut-hint: "";
                     text <=> root.new-name;
                     submitted(val) => {
@@ -573,7 +574,7 @@ export component PlaylistPickerDialog inherits Rectangle {
                 }
 
                 PrimaryButton {
-                    label: "Crea";
+                    label: I18n.create;
                     icon: "plus";
                     enabled: root.new-name != "";
                     clicked => {
@@ -591,7 +592,7 @@ export component PlaylistPickerDialog inherits Rectangle {
                 Text {
                     width: 100%;
                     height: 100%;
-                    text: "Nessuna playlist locale. Creane una qui sopra per salvare subito il brano.";
+                    text: I18n.picker-empty;
                     font-family: Theme.font-sans;
                     font-size: Theme.caption;
                     color: Theme.text-3;
@@ -710,7 +711,7 @@ export component PlaylistPickerDialog inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
                 PrimaryButton {
-                    label: "Fine";
+                    label: I18n.done;
                     clicked => {
                         root.new-name = "";
                         AppUi.playlist-picker-open = false;
@@ -785,7 +786,7 @@ export component AppUpdateDialog inherits Rectangle {
                         alignment: center;
                         spacing: 2px;
                         Text {
-                            text: "Aggiornamento disponibile";
+                            text: I18n.update-title;
                             font-family: Theme.font-sans;
                             font-size: 16px;
                             font-weight: 800;
@@ -821,7 +822,7 @@ export component AppUpdateDialog inherits Rectangle {
                     x: 2px;
                     y: 4px;
                     width: parent.width - 4px;
-                    text: SettingsState.update-changelog != "" ? SettingsState.update-changelog : "Miglioramenti alle prestazioni, stabilità e nuove funzioni.";
+                    text: SettingsState.update-changelog != "" ? SettingsState.update-changelog : I18n.update-default-notes;
                     font-family: Theme.font-sans;
                     font-size: 12.5px;
                     color: Theme.text-2;
@@ -862,7 +863,7 @@ export component AppUpdateDialog inherits Rectangle {
                 spacing: Theme.sp-2;
 
                 PillButton {
-                    label: "Apri su GitHub";
+                    label: I18n.update-open-github;
                     icon: "restore";
                     enabled: !SettingsState.update-downloading;
                     clicked => { SettingsState.open-update-release-page(); }
@@ -872,11 +873,11 @@ export component AppUpdateDialog inherits Rectangle {
                     spacing: Theme.sp-2;
 
                     if !SettingsState.update-downloading : PillButton {
-                        label: "Più tardi";
+                        label: I18n.update-later;
                         clicked => { SettingsState.update-dialog-open = false; }
                     }
                     if SettingsState.update-has-zip : PrimaryButton {
-                        label: SettingsState.update-downloading ? "Scaricamento…" : "Scarica e aggiorna";
+                        label: SettingsState.update-downloading ? I18n.update-downloading : I18n.update-download;
                         icon: "download";
                         enabled: !SettingsState.update-downloading;
                         clicked => { SettingsState.download-and-install-update(); }

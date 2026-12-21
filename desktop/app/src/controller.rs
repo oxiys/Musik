@@ -1,3 +1,4 @@
+use crate::i18n::UiLang;
 use crate::updater;
 use chrono::Utc;
 use glassmusic_connect::{ConnectHandle, ConnectServer, RemoteTrack, generate_token};
@@ -166,6 +167,10 @@ pub struct AppController {
 }
 
 impl AppController {
+    fn lang(&self) -> UiLang {
+        UiLang::from_setting(&self.settings.language)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn spawn(
         paths: AppPaths,
@@ -351,9 +356,10 @@ impl AppController {
         self.sync_remote_server().await;
 
         if self.player.is_none() {
-            (self.emit)(UiPatch::Toast(String::from(
+            (self.emit)(UiPatch::Toast(String::from(self.lang().pick(
+                "libmpv-2.dll not found: run scripts\\fetch-mpv.ps1",
                 "libmpv-2.dll non trovata: esegui scripts\\fetch-mpv.ps1",
-            )));
+            ))));
         }
 
         // Load liked set, local playlists, saved collections, search history
@@ -590,7 +596,10 @@ impl AppController {
                 self.toggle_like_track_obj(track).await;
             }
             Command::StartRadio(seed) => {
-                (self.emit)(UiPatch::Toast(format!("Avvio radio da «{}»…", seed.title)));
+                (self.emit)(UiPatch::Toast(match self.lang() {
+                    UiLang::En => format!("Starting radio from \"{}\"…", seed.title),
+                    UiLang::It => format!("Avvio radio da «{}»…", seed.title),
+                }));
                 self.queue
                     .play_list(vec![seed.clone()], 0, QueueSource::Radio(seed.id.clone()));
                 self.radio_ctoken = None;
@@ -619,8 +628,14 @@ impl AppController {
                 self.queue.enqueue(tracks, pos);
                 (self.emit)(UiPatch::Queue(self.queue.snapshot()));
                 let msg = match pos {
-                    EnqueuePos::Next => format!("In coda come prossimo ({count})"),
-                    EnqueuePos::End => format!("Aggiunto in fondo alla coda ({count})"),
+                    EnqueuePos::Next => match self.lang() {
+                        UiLang::En => format!("Playing next ({count})"),
+                        UiLang::It => format!("In coda come prossimo ({count})"),
+                    },
+                    EnqueuePos::End => match self.lang() {
+                        UiLang::En => format!("Added to queue ({count})"),
+                        UiLang::It => format!("Aggiunto in fondo alla coda ({count})"),
+                    },
                 };
                 (self.emit)(UiPatch::Toast(msg));
                 self.persist_queue().await;
@@ -806,9 +821,10 @@ impl AppController {
                             tracks,
                         });
                     }
-                    (self.emit)(UiPatch::Toast(format!(
-                        "Playlist rinominata in «{trimmed}»"
-                    )));
+                    (self.emit)(UiPatch::Toast(match self.lang() {
+                        UiLang::En => format!("Playlist renamed to \"{trimmed}\""),
+                        UiLang::It => format!("Playlist rinominata in «{trimmed}»"),
+                    }));
                 }
             }
             Command::DeletePlaylist(id) => {
@@ -816,7 +832,9 @@ impl AppController {
                 if let Ok(all) = self.store.list_playlists().await {
                     (self.emit)(UiPatch::LocalPlaylists(all));
                 }
-                (self.emit)(UiPatch::Toast(String::from("Playlist eliminata")));
+                (self.emit)(UiPatch::Toast(String::from(
+                    self.lang().pick("Playlist deleted", "Playlist eliminata"),
+                )));
                 self.navigate_to(PageRef::Home, true).await;
             }
             Command::AddTrackToPlaylist { playlist_id, track } => {
@@ -829,10 +847,10 @@ impl AppController {
                     if let Ok(all) = self.store.list_playlists().await {
                         (self.emit)(UiPatch::LocalPlaylists(all));
                     }
-                    (self.emit)(UiPatch::Toast(format!(
-                        "«{}» aggiunto alla playlist",
-                        track.title
-                    )));
+                    (self.emit)(UiPatch::Toast(match self.lang() {
+                        UiLang::En => format!("\"{}\" added to playlist", track.title),
+                        UiLang::It => format!("«{}» aggiunto alla playlist", track.title),
+                    }));
                 }
             }
             Command::OpenPlaylistPicker(track) => {
@@ -878,9 +896,15 @@ impl AppController {
                         });
                     }
                     (self.emit)(UiPatch::Toast(if added {
-                        format!("«{}» aggiunto alla playlist", track.title)
+                        match self.lang() {
+                            UiLang::En => format!("\"{}\" added to playlist", track.title),
+                            UiLang::It => format!("«{}» aggiunto alla playlist", track.title),
+                        }
                     } else {
-                        format!("«{}» rimosso dalla playlist", track.title)
+                        match self.lang() {
+                            UiLang::En => format!("\"{}\" removed from playlist", track.title),
+                            UiLang::It => format!("«{}» rimosso dalla playlist", track.title),
+                        }
                     }));
                 }
             }
@@ -902,10 +926,10 @@ impl AppController {
                         track: track.clone(),
                         member_playlist_ids,
                     });
-                    (self.emit)(UiPatch::Toast(format!(
-                        "Playlist «{}» creata e brano salvato",
-                        pl.name
-                    )));
+                    (self.emit)(UiPatch::Toast(match self.lang() {
+                        UiLang::En => format!("Playlist \"{}\" created and track saved", pl.name),
+                        UiLang::It => format!("Playlist «{}» creata e brano salvato", pl.name),
+                    }));
                 }
             }
             Command::MoveTrackInPlaylist {
@@ -953,9 +977,15 @@ impl AppController {
                         (self.emit)(UiPatch::SavedCollections(all));
                     }
                     (self.emit)(UiPatch::Toast(if saved {
-                        String::from("Salvato nella libreria locale")
+                        String::from(
+                            self.lang()
+                                .pick("Saved to local library", "Salvato nella libreria locale"),
+                        )
                     } else {
-                        String::from("Rimosso dalla libreria locale")
+                        String::from(self.lang().pick(
+                            "Removed from local library",
+                            "Rimosso dalla libreria locale",
+                        ))
                     }));
                 }
             }
@@ -978,12 +1008,12 @@ impl AppController {
                     match store.export_library_json().await {
                         Ok(json) => match tokio::fs::write(&target, json).await {
                             Ok(()) => (emit)(UiPatch::Toast(format!(
-                                "Backup salvato in {}",
+                                "Backup saved to {}",
                                 target.display()
                             ))),
-                            Err(e) => (emit)(UiPatch::Toast(format!("Errore esportazione: {e}"))),
+                            Err(e) => (emit)(UiPatch::Toast(format!("Export error: {e}"))),
                         },
-                        Err(e) => (emit)(UiPatch::Toast(format!("Errore esportazione: {e}"))),
+                        Err(e) => (emit)(UiPatch::Toast(format!("Export error: {e}"))),
                     }
                 });
             }
@@ -1069,9 +1099,10 @@ impl AppController {
                     h.set_token(new_tok);
                 }
                 self.emit_remote_status(None);
-                (self.emit)(UiPatch::Toast(String::from(
+                (self.emit)(UiPatch::Toast(String::from(self.lang().pick(
+                    "New Musik Connect QR code generated",
                     "Nuovo codice QR Musik Connect generato",
-                )));
+                ))));
             }
             Command::PlayLikedIndex(idx) => {
                 if let Ok(tracks) = self.store.list_liked().await
@@ -1147,17 +1178,24 @@ impl AppController {
             Command::ClearImageCache => {
                 let _ = self.images.clear_disk_cache();
                 self.emit_storage_stats();
-                (self.emit)(UiPatch::Toast(String::from("Cache immagini svuotata")));
+                (self.emit)(UiPatch::Toast(String::from(
+                    self.lang()
+                        .pick("Image cache cleared", "Cache immagini svuotata"),
+                )));
             }
             Command::VacuumDatabase => {
                 if self.store.vacuum().await.is_ok() {
                     self.emit_storage_stats();
-                    (self.emit)(UiPatch::Toast(String::from("Database SQLite ottimizzato")));
+                    (self.emit)(UiPatch::Toast(String::from(
+                        self.lang()
+                            .pick("SQLite database optimized", "Database SQLite ottimizzato"),
+                    )));
                 }
             }
             Command::RunHealthCheck => {
                 (self.emit)(UiPatch::Toast(String::from(
-                    "Verifica estrazione in corso…",
+                    self.lang()
+                        .pick("Checking extraction…", "Verifica estrazione in corso…"),
                 )));
                 self.spawn_health_check();
             }
@@ -1171,9 +1209,10 @@ impl AppController {
                 if confirmed {
                     self.settings.ytdlp_confirmed = true;
                     let _ = self.store.save_settings(self.settings.clone()).await;
-                    (self.emit)(UiPatch::Toast(String::from(
+                    (self.emit)(UiPatch::Toast(String::from(self.lang().pick(
+                        "Downloading yt-dlp.exe…",
                         "Download di yt-dlp.exe in corso…",
-                    )));
+                    ))));
                     let http = self.yt.http_client().clone();
                     let dest = self.paths.yt_dlp_path();
                     let tx = self.int_tx.clone();
@@ -1320,9 +1359,10 @@ impl AppController {
                             label: String::new(),
                             mode_index: 0,
                         });
-                        (self.emit)(UiPatch::Toast(String::from(
+                        (self.emit)(UiPatch::Toast(String::from(self.lang().pick(
+                            "Sleep timer: paused at end of track",
                             "Sleep timer: riproduzione messa in pausa a fine brano",
-                        )));
+                        ))));
                     } else {
                         self.advance_track(true).await;
                     }
@@ -1342,7 +1382,10 @@ impl AppController {
                         }
                     }
                     self.retried_error_track_id = None;
-                    (self.emit)(UiPatch::Toast(format!("Errore audio: {err}")));
+                    (self.emit)(UiPatch::Toast(match self.lang() {
+                        UiLang::En => format!("Audio error: {err}"),
+                        UiLang::It => format!("Errore audio: {err}"),
+                    }));
                     self.advance_track(true).await;
                 }
             },
@@ -1403,10 +1446,15 @@ impl AppController {
                             .store
                             .log_extract_failure(track.id.clone(), "all".into(), err.to_string())
                             .await;
-                        (self.emit)(UiPatch::Toast(format!(
-                            "Impossibile riprodurre «{}», passo al successivo",
-                            track.title
-                        )));
+                        (self.emit)(UiPatch::Toast(match self.lang() {
+                            UiLang::En => {
+                                format!("Couldn't play \"{}\", skipping to next", track.title)
+                            }
+                            UiLang::It => format!(
+                                "Impossibile riprodurre «{}», passo al successivo",
+                                track.title
+                            ),
+                        }));
                         self.advance_track(true).await;
                     }
                 }
@@ -1626,10 +1674,18 @@ impl AppController {
                             checking: false,
                             downloading: false,
                             progress_pct: 0,
-                            status_text: format!("Nuova versione v{ver} disponibile su GitHub."),
+                            status_text: match self.lang() {
+                                UiLang::En => format!("New version v{ver} available on GitHub."),
+                                UiLang::It => {
+                                    format!("Nuova versione v{ver} disponibile su GitHub.")
+                                }
+                            },
                         });
                         if manual {
-                            (self.emit)(UiPatch::Toast(format!("Disponibile Musik v{ver}!")));
+                            (self.emit)(UiPatch::Toast(match self.lang() {
+                                UiLang::En => format!("Musik v{ver} available!"),
+                                UiLang::It => format!("Disponibile Musik v{ver}!"),
+                            }));
                         }
                     }
                     Ok(None) => {
@@ -1639,16 +1695,26 @@ impl AppController {
                             checking: false,
                             downloading: false,
                             progress_pct: 0,
-                            status_text: format!(
-                                "Sei già sull'ultima versione (v{}).",
-                                env!("CARGO_PKG_VERSION")
-                            ),
+                            status_text: match self.lang() {
+                                UiLang::En => format!(
+                                    "You're already on the latest version (v{}).",
+                                    env!("CARGO_PKG_VERSION")
+                                ),
+                                UiLang::It => format!(
+                                    "Sei già sull'ultima versione (v{}).",
+                                    env!("CARGO_PKG_VERSION")
+                                ),
+                            },
                         });
                         if manual {
-                            (self.emit)(UiPatch::Toast(format!(
-                                "Musik v{} è già aggiornata",
-                                env!("CARGO_PKG_VERSION")
-                            )));
+                            (self.emit)(UiPatch::Toast(match self.lang() {
+                                UiLang::En => {
+                                    format!("Musik v{} is up to date", env!("CARGO_PKG_VERSION"))
+                                }
+                                UiLang::It => {
+                                    format!("Musik v{} è già aggiornata", env!("CARGO_PKG_VERSION"))
+                                }
+                            }));
                         }
                     }
                     Err(err) => {
@@ -1663,9 +1729,12 @@ impl AppController {
                             },
                         });
                         if manual {
-                            (self.emit)(UiPatch::Toast(format!(
-                                "Impossibile verificare aggiornamenti: {err}"
-                            )));
+                            (self.emit)(UiPatch::Toast(match self.lang() {
+                                UiLang::En => format!("Couldn't check for updates: {err}"),
+                                UiLang::It => {
+                                    format!("Impossibile verificare aggiornamenti: {err}")
+                                }
+                            }));
                         }
                     }
                 }
@@ -1678,7 +1747,10 @@ impl AppController {
                             checking: false,
                             downloading: false,
                             progress_pct: 100,
-                            status_text: String::from("Aggiornamento pronto, riavvio in corso…"),
+                            status_text: String::from(self.lang().pick(
+                                "Update ready, restarting…",
+                                "Aggiornamento pronto, riavvio in corso…",
+                            )),
                         });
                         let _ = self.cmd_tx.send(Command::Quit);
                     }
@@ -1687,11 +1759,15 @@ impl AppController {
                             checking: false,
                             downloading: false,
                             progress_pct: 0,
-                            status_text: format!("Aggiornamento non riuscito: {err}"),
+                            status_text: match self.lang() {
+                                UiLang::En => format!("Update failed: {err}"),
+                                UiLang::It => format!("Aggiornamento non riuscito: {err}"),
+                            },
                         });
-                        (self.emit)(UiPatch::Toast(format!(
-                            "Download aggiornamento fallito: {err}"
-                        )));
+                        (self.emit)(UiPatch::Toast(match self.lang() {
+                            UiLang::En => format!("Update download failed: {err}"),
+                            UiLang::It => format!("Download aggiornamento fallito: {err}"),
+                        }));
                     }
                 }
             }
@@ -1839,7 +1915,10 @@ impl AppController {
                 checking: true,
                 downloading: false,
                 progress_pct: 0,
-                status_text: String::from("Controllo aggiornamenti su GitHub…"),
+                status_text: String::from(self.lang().pick(
+                    "Checking GitHub for updates…",
+                    "Controllo aggiornamenti su GitHub…",
+                )),
             });
         }
         let http = self.yt.http_client().clone();
@@ -1858,36 +1937,34 @@ impl AppController {
         let Some(info) = self.pending_update.clone() else {
             return;
         };
-        let Some(download_url) = info.download_url else {
+        if info.download_url.is_none() {
             glassmusic_win::open_url_in_browser(&info.html_url);
             return;
-        };
+        }
         self.update_downloading = true;
         (self.emit)(UiPatch::UpdateStatus {
             checking: false,
             downloading: true,
             progress_pct: 2,
-            status_text: format!("Download di {} in corso…", info.asset_name),
+            status_text: match self.lang() {
+                UiLang::En => format!("Downloading {}…", info.asset_name),
+                UiLang::It => format!("Download di {} in corso…", info.asset_name),
+            },
         });
         let http = self.yt.http_client().clone();
         let emit = Arc::clone(&self.emit);
         let tx = self.int_tx.clone();
         let current = env!("CARGO_PKG_VERSION").to_owned();
-        let asset_name = info.asset_name;
+        let asset_name = info.asset_name.clone();
         tokio::spawn(async move {
-            let res = updater::download_and_launch_windows_update(
-                &http,
-                &current,
-                &download_url,
-                |pct| {
-                    (emit)(UiPatch::UpdateStatus {
-                        checking: false,
-                        downloading: true,
-                        progress_pct: pct,
-                        status_text: format!("Download di {asset_name}… {pct}%"),
-                    });
-                },
-            )
+            let res = updater::download_and_launch_windows_update(&http, &current, &info, |pct| {
+                (emit)(UiPatch::UpdateStatus {
+                    checking: false,
+                    downloading: true,
+                    progress_pct: pct,
+                    status_text: format!("{asset_name}… {pct}%"),
+                });
+            })
             .await;
             let _ = tx.send(InternalMsg::UpdateDownloadFinished(res));
         });
@@ -1927,7 +2004,7 @@ impl AppController {
                 Ok(b) => b,
                 Err(e) => {
                     let _ = tx.send(InternalMsg::ImportFinished(Err(format!(
-                        "Impossibile leggere il file: {e}"
+                        "Could not read file: {e}"
                     ))));
                     return;
                 }
@@ -2419,9 +2496,15 @@ impl AppController {
                 (self.emit)(UiPatch::LikedLoaded(all));
             }
             (self.emit)(UiPatch::Toast(if liked {
-                format!("Aggiunto ai Mi piace: {}", track.title)
+                match self.lang() {
+                    UiLang::En => format!("Added to Liked: {}", track.title),
+                    UiLang::It => format!("Aggiunto ai Mi piace: {}", track.title),
+                }
             } else {
-                format!("Rimosso dai Mi piace: {}", track.title)
+                match self.lang() {
+                    UiLang::En => format!("Removed from Liked: {}", track.title),
+                    UiLang::It => format!("Rimosso dai Mi piace: {}", track.title),
+                }
             }));
         }
     }
@@ -2704,18 +2787,22 @@ impl AppController {
                     label: String::new(),
                     mode_index: 0,
                 });
-                (self.emit)(UiPatch::Toast(String::from("Sleep timer disattivato")));
+                (self.emit)(UiPatch::Toast(String::from(
+                    self.lang()
+                        .pick("Sleep timer off", "Sleep timer disattivato"),
+                )));
             }
             SleepTimerMode::EndOfTrack => {
                 self.sleep_deadline = None;
                 (self.emit)(UiPatch::SleepTimer {
                     active: true,
-                    label: String::from("Fine brano"),
+                    label: String::from(self.lang().pick("End of track", "Fine brano")),
                     mode_index: mode.to_index(),
                 });
-                (self.emit)(UiPatch::Toast(String::from(
+                (self.emit)(UiPatch::Toast(String::from(self.lang().pick(
+                    "Sleep timer active: pause at end of track",
                     "Sleep timer attivo: pausa a fine brano",
-                )));
+                ))));
             }
             SleepTimerMode::Minutes(mins) => {
                 let secs = u64::from(mins.max(1)) * 60;
@@ -2725,9 +2812,10 @@ impl AppController {
                     label: format_duration_s(secs as u32),
                     mode_index: mode.to_index(),
                 });
-                (self.emit)(UiPatch::Toast(format!(
-                    "Sleep timer impostato a {mins} min"
-                )));
+                (self.emit)(UiPatch::Toast(match self.lang() {
+                    UiLang::En => format!("Sleep timer set to {mins} min"),
+                    UiLang::It => format!("Sleep timer impostato a {mins} min"),
+                }));
             }
         }
     }
@@ -2749,9 +2837,10 @@ impl AppController {
                 label: String::new(),
                 mode_index: 0,
             });
-            (self.emit)(UiPatch::Toast(String::from(
+            (self.emit)(UiPatch::Toast(String::from(self.lang().pick(
+                "Sleep timer expired — playback paused",
                 "Sleep timer scaduto — riproduzione in pausa",
-            )));
+            ))));
         } else {
             let rem_s = deadline.duration_since(now).as_secs().max(1) as u32;
             (self.emit)(UiPatch::SleepTimer {
@@ -3041,7 +3130,7 @@ fn parse_video_id_from_arg(arg: &str) -> Option<String> {
 
 pub fn format_total_duration(tracks: &[Track]) -> String {
     let total_s: u32 = tracks.iter().map(|t| t.duration_s).sum();
-    format!("{} brani · {}", tracks.len(), format_duration_s(total_s))
+    format!("{} · {}", tracks.len(), format_duration_s(total_s))
 }
 
 async fn import_pending_playlists(
@@ -3054,7 +3143,7 @@ async fn import_pending_playlists(
 ) -> Result<ImportSummary, String> {
     let total_queries: usize = playlists.iter().map(|p| p.queries.len()).sum();
     if total_queries == 0 {
-        return Err(String::from("Nessun brano trovato da importare"));
+        return Err(String::from("No tracks found to import"));
     }
 
     let now = Utc::now().timestamp();
@@ -3110,28 +3199,28 @@ async fn import_pending_playlists(
 fn format_import_summary(s: &ImportSummary) -> String {
     let mut parts = Vec::new();
     if s.liked_added > 0 {
-        parts.push(format!("{} preferiti", s.liked_added));
+        parts.push(format!("{} liked", s.liked_added));
     }
     if s.playlists_added > 0 {
         parts.push(format!("{} playlist", s.playlists_added));
     }
     if s.playlist_tracks_added > 0 {
-        parts.push(format!("{} brani in playlist", s.playlist_tracks_added));
+        parts.push(format!("{} playlist tracks", s.playlist_tracks_added));
     }
     if s.saved_collections_added > 0 {
-        parts.push(format!("{} raccolte salvate", s.saved_collections_added));
+        parts.push(format!("{} saved collections", s.saved_collections_added));
     }
     let body = if parts.is_empty() {
-        String::from("nessun nuovo elemento (tutti già presenti)")
+        String::from("no new items (all already present)")
     } else {
         parts.join(", ")
     };
     if s.unresolved_count > 0 {
         format!(
-            "Importato da {}: {} ({} non trovati)",
+            "Imported from {}: {} ({} not matched)",
             s.source_label, body, s.unresolved_count
         )
     } else {
-        format!("Importato da {}: {}", s.source_label, body)
+        format!("Imported from {}: {}", s.source_label, body)
     }
 }

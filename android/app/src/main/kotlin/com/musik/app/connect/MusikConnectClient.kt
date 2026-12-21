@@ -21,6 +21,25 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
+fun isLoopbackHost(rawHost: String): Boolean {
+    val host = rawHost.trim().trim('[', ']').lowercase()
+    return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+/** True for loopback, RFC1918 IPv4, link-local IPv4, or mDNS `.local` hosts (zero DNS lookup). */
+fun isPrivateLanHost(rawHost: String): Boolean {
+    val host = rawHost.trim().trim('[', ']').lowercase()
+    if (host.isEmpty()) return false
+    if (isLoopbackHost(host) || host.endsWith(".local")) return true
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    val octets = parts.map { p -> p.toIntOrNull()?.takeIf { it in 0..255 } ?: return false }
+    return octets[0] == 10 ||
+        (octets[0] == 172 && octets[1] in 16..31) ||
+        (octets[0] == 192 && octets[1] == 168) ||
+        (octets[0] == 169 && octets[1] == 254)
+}
+
 enum class ConnectStatus {
     DISCONNECTED,
     CONNECTING,
@@ -95,6 +114,16 @@ class MusikConnectClient(
 
     fun connect(host: String, port: Int, token: String) {
         disconnect(keepSaved = true)
+
+        if (!isPrivateLanHost(host)) {
+            _state.update {
+                it.copy(
+                    status = ConnectStatus.ERROR,
+                    errorMessage = appContext.getString(R.string.invalid_qr_token),
+                )
+            }
+            return
+        }
 
         prefs.edit()
             .putString("host", host)
